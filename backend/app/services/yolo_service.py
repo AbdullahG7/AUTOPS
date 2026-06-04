@@ -59,12 +59,12 @@ DAMAGE_WEIGHTS = {
 
 # ── Per-class confidence thresholds ───────────
 CLASS_CONF_THRESHOLDS = {
-    "glass_shatter": 0.45,
+    "glass_shatter": 0.65,
     "lamp_broken":   0.60,   # raised: false positives on intact lamps
     "dent":          0.45,   # raised: door handle confusion
     "scratch":       0.35,
     "crack":         0.35,
-    "tire_flat":     0.30,
+    "tire_flat":     0.65,
 }
 
 # ── Singleton model instances ─────────────────
