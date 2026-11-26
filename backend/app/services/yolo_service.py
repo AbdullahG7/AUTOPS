@@ -27,9 +27,6 @@ DEVICE          = "cpu" if DEVICE_ENV == "cpu" else int(DEVICE_ENV)
 # ── Car Re-identification threshold ───────────
 SIMILARITY_THRESHOLD = 0.75
 
-# ── Accepted vehicle classes from COCO ────────
-ACCEPTED_VEHICLES = {"car"}
-
 # ── Damage class names ────────────────────────
 CLASS_NAMES = [
     "dent", "scratch", "crack",
@@ -69,7 +66,6 @@ CLASS_CONF_THRESHOLDS = {
 
 # ── Singleton model instances ─────────────────
 _damage_model = None   # our fine-tuned CarDD model
-_car_model    = None   # COCO pretrained for car verification
 _feature_model = None  # ResNet for re-identification
 _transform    = None   # image transform for ResNet
 
@@ -104,18 +100,6 @@ def load_damage_model() -> YOLO:
     return _damage_model
 
 
-def load_car_model() -> YOLO:
-    """Load COCO pretrained YOLOv8 for car verification."""
-    global _car_model
-    if _car_model is not None:
-        return _car_model
-
-    print("📥 Loading COCO YOLOv8 for car verification...")
-    _car_model = YOLO("yolov8s.pt")
-    print("✅ Car verification model ready!")
-    return _car_model
-
-
 def load_feature_model():
     """Load ResNet18 for car re-identification feature extraction."""
     global _feature_model, _transform
@@ -144,55 +128,7 @@ def load_feature_model():
 def load_model():
     """Load all models at startup."""
     load_damage_model()
-    load_car_model()
     load_feature_model()
-
-
-# ─────────────────────────────────────────────
-# Stage 1 — Car Verification
-# ─────────────────────────────────────────────
-
-def verify_car(img: np.ndarray) -> dict:
-    """
-    Check if image contains a car using COCO pretrained YOLOv8.
-    Returns verification result with detected vehicle type.
-    """
-    car_model = load_car_model()
-
-    results = car_model.predict(
-        source  = img,
-        imgsz   = 640,
-        conf    = 0.3,
-        verbose = False
-    )[0]
-
-    detected_vehicles = []
-    if results.boxes is not None:
-        for box in results.boxes:
-            class_name = car_model.names[int(box.cls)].lower()
-            confidence = float(box.conf)
-            if class_name in ACCEPTED_VEHICLES:
-                detected_vehicles.append({
-                    "type":       class_name,
-                    "confidence": round(confidence, 4)
-                })
-
-    if detected_vehicles:
-        # Return the most confident vehicle detection
-        best = max(detected_vehicles, key=lambda x: x["confidence"])
-        return {
-            "is_car":       True,
-            "vehicle_type": best["type"],
-            "confidence":   best["confidence"],
-            "message":      f"{best['type'].capitalize()} detected with {best['confidence']*100:.1f}% confidence"
-        }
-    else:
-        return {
-            "is_car":       False,
-            "vehicle_type": None,
-            "confidence":   0.0,
-            "message":      "No car detected in this image. Please upload a car image."
-        }
 
 
 # ─────────────────────────────────────────────
@@ -360,9 +296,8 @@ def calculate_severity(
 def run_inference(image_bytes: bytes, filename: str) -> dict:
     """
     Full pipeline:
-    1. Verify car presence
-    2. Run damage detection
-    3. Calculate severity scores
+    1. Run damage detection
+    2. Calculate severity scores
     """
     # Decode image
     np_arr = np.frombuffer(image_bytes, np.uint8)
@@ -370,21 +305,6 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
 
     if img is None:
         raise ValueError(f"Could not decode image: {filename}")
-
-    # ── Stage 1: Car Verification ──────────────
-    verification = verify_car(img)
-
-    if not verification["is_car"]:
-        return {
-            "filename":        filename,
-            "verified":        False,
-            "vehicle_type":    None,
-            "rejection_reason": verification["message"],
-            "total_instances": 0,
-            "detections":      [],
-            "annotated_image": _encode_image(img),
-            "overall_severity": None
-        }
 
     # ── Stage 2: Damage Detection ──────────────
     damage_model = load_damage_model()
@@ -499,7 +419,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
     return {
         "filename":         filename,
         "verified":         True,
-        "vehicle_type":     verification["vehicle_type"],
+        "vehicle_type":     None,
         "rejection_reason": None,
         "total_instances":  len(detections),
         "detections":       detections,
@@ -511,15 +431,15 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
 def run_batch_inference(images_data: list) -> dict:
     """
     Multi-angle pipeline:
-    1. Verify each image has a car
-    2. Group verified images by car identity
+    1. Decode images (undecodable files are rejected)
+    2. Group images by car identity
     3. Run damage detection on each group
     4. Aggregate results per car
     """
     verified   = []
     rejected   = []
 
-    # Stage 1 — Verify all images
+    # Stage 1 — Decode all images
     for item in images_data:
         np_arr = np.frombuffer(item["bytes"], np.uint8)
         img    = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
@@ -531,19 +451,11 @@ def run_batch_inference(images_data: list) -> dict:
             })
             continue
 
-        verification = verify_car(img)
-        if verification["is_car"]:
-            verified.append({
-                "filename":     item["filename"],
-                "bytes":        item["bytes"],
-                "img":          img,
-                "vehicle_type": verification["vehicle_type"]
-            })
-        else:
-            rejected.append({
-                "filename": item["filename"],
-                "reason":   verification["message"]
-            })
+        verified.append({
+            "filename": item["filename"],
+            "bytes":    item["bytes"],
+            "img":      img,
+        })
 
     if not verified:
         return {
@@ -575,7 +487,7 @@ def run_batch_inference(images_data: list) -> dict:
         aggregated = _aggregate_detections(group_detections)
 
         car_groups.append({
-            "vehicle_type":        group["images"][0]["vehicle_type"],
+            "vehicle_type":        None,
             "image_count":         len(group["images"]),
             "images":              group_results,
             "aggregated_damage":   aggregated,

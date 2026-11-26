@@ -38,7 +38,7 @@ class AggregatedDamage(BaseModel):
 
 # ── Car Group (multi-angle) ────────────────────────────────────────────────
 class CarGroup(BaseModel):
-    vehicle_type:      str
+    vehicle_type:      Optional[str]
     image_count:       int
     images:            List[DetectionResult]
     aggregated_damage: List[AggregatedDamage]
