@@ -1,36 +1,37 @@
+# ── AUTOPS backend — pinned to the tested conda env "cardd" (Python 3.10) ──
+# Install the CUDA build of PyTorch first (see README), then: pip install -r requirements.txt
+
 # ── Web Framework ──────────────────────────────────────────────────────────
-fastapi
-uvicorn[standard]
+fastapi==0.136.1
+uvicorn[standard]==0.47.0
 
 # ── Database ───────────────────────────────────────────────────────────────
-sqlalchemy
-psycopg2-binary
-python-dotenv
+sqlalchemy==2.0.49
+psycopg2-binary==2.9.12
+python-dotenv==1.0.0
 
 # ── File Handling ──────────────────────────────────────────────────────────
-python-multipart
-pillow
+python-multipart==0.0.28
+pillow==10.0.1
 
 # ── ML / Detection ────────────────────────────────────────────────────────
-ultralytics
-huggingface-hub
-torch
-torchvision
-scikit-learn
-numpy
-opencv-python
+ultralytics==8.0.196
+huggingface-hub==1.15.0
+torch==2.5.1
+torchvision==0.20.1
+scikit-learn==1.7.2
+numpy==1.24.4
+opencv-python==4.8.1.78
 
 # ── Auth ───────────────────────────────────────────────────────────────────
-python-jose[cryptography]
-passlib
+python-jose[cryptography]==3.5.0
+passlib==1.7.4
 bcrypt==4.0.1
-pydantic[email]
+pydantic[email]==2.13.4
+email-validator==2.3.0
 
 # ── Google OAuth ───────────────────────────────────────────────────────────
-httpx
+httpx==0.28.1
 
 # ── Admin / System ─────────────────────────────────────────────────────────
-psutil
-
-# ── Validation ────────────────────────────────────────────────────────────
-pydantic
+psutil==7.2.2

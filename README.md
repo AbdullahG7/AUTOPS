@@ -126,7 +126,6 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 | Auth | JWT + bcrypt + Google OAuth2 |
 | Frontend | React + Vite |
 | Image Editor | react-easy-crop |
-| Containerization | Docker + Docker Compose |
 
 ---
 
@@ -160,7 +159,6 @@ autops/
 │   ├── uploads/                 # Raw images per session
 │   ├── weights/                 # Cached model weights
 │   ├── requirements.txt
-│   ├── reset_db.py
 │   └── .env
 ├── frontend/
 │   ├── src/
@@ -187,7 +185,6 @@ autops/
 │   │   ├── evaluate.py
 │   │   └── visualize.py
 │   └── cardd_seg.yaml
-├── docker-compose.yml
 └── README.md
 ```
 
@@ -208,36 +205,31 @@ autops/
 conda create -n cardd python=3.10
 conda activate cardd
 
-# Install PyTorch with CUDA (recommended)
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+# Install PyTorch with CUDA first (same versions as requirements.txt)
+pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
 
 cd backend
 pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env with your database and credentials
+# Edit .env: DATABASE_URL (local PostgreSQL), secrets, admin account
 
-python reset_db.py   # First time only
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+# Tables are created automatically on first start
+uvicorn app.main:app --reload --port 8000
 ```
 
 ### Frontend
 
 ```bash
 cd frontend
+cp .env.example .env    # VITE_API_URL=http://localhost:8000
 npm install
 npm run dev
 ```
 
-### Docker (Full Stack)
-
-```bash
-docker compose up --build
-```
-
 | Service | URL |
 |---|---|
-| Frontend | http://localhost:80 |
+| Frontend | http://localhost:5173 |
 | Backend | http://localhost:8000 |
 | API Docs | http://localhost:8000/docs |
 
