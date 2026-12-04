@@ -16,7 +16,7 @@ load_dotenv()
 
 ALLOWED_EXTENSIONS = os.getenv("ALLOWED_EXTENSIONS", "jpg,jpeg,png").split(",")
 MAX_FILE_SIZE_MB   = int(os.getenv("MAX_FILE_SIZE_MB", 10))
-MODEL_VERSION      = os.getenv("MODEL_VERSION", "v2.0/best.pt")
+MODEL_VERSION      = os.getenv("MODEL_VERSION", "V2.8.0.196/best.pt")
 UPLOADS_DIR        = Path(os.getenv("UPLOADS_DIR", "uploads"))
 
 router = APIRouter(prefix="/api/detect", tags=["Detection"])

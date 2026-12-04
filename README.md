@@ -3,7 +3,7 @@
 # AUTOPS
 ### Automated Car Damage Detection & Segmentation System
 
-[![Model](https://img.shields.io/badge/🤗_Model-abdullahg7/cardd--yolov8s-yellow)](https://huggingface.co/abdullahg7/cardd-yolov8s)
+[![Model](https://img.shields.io/badge/🤗_Model-abdullahg7/AUTOPS--yolo__models-yellow)](https://huggingface.co/abdullahg7/AUTOPS-yolo_models)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10-blue)](https://python.org)
 [![YOLOv8](https://img.shields.io/badge/YOLOv8s--seg-Ultralytics-darkblue)](https://github.com/ultralytics/ultralytics)
@@ -107,7 +107,7 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 │  Auth · Detection · Sessions · Admin · Middleware    │
 ├──────────────┬──────────────────────────────────────┤
 │  PostgreSQL  │  YOLOv8s-seg + COCO YOLOv8 + ResNet18│
-│  (sessions,  │  (HuggingFace: abdullahg7/cardd-yolov8s)│
+│  (sessions,  │  (HuggingFace: abdullahg7/AUTOPS-yolo_models)│
 │  users, logs)│                                       │
 └──────────────┴──────────────────────────────────────┘
 ```
@@ -242,8 +242,8 @@ npm run dev
 DATABASE_URL=postgresql://user:password@localhost:5432/autops
 
 # Model
-HF_REPO_ID=abdullahg7/cardd-yolov8s
-MODEL_VERSION=v2.0/best.pt
+HF_REPO_ID=abdullahg7/AUTOPS-yolo_models
+MODEL_VERSION=V2.8.0.196/best.pt
 MODEL_CACHE_DIR=./weights
 UPLOADS_DIR=./uploads
 CONF_THRESHOLD=0.20
@@ -306,14 +306,14 @@ Wang et al., IEEE Transactions on Intelligent Transportation Systems, 2023
 
 ## Model Weights
 
-Hosted on HuggingFace: [abdullahg7/cardd-yolov8s](https://huggingface.co/abdullahg7/cardd-yolov8s)
+Hosted on HuggingFace: [abdullahg7/AUTOPS-yolo_models](https://huggingface.co/abdullahg7/AUTOPS-yolo_models)
 
 ```python
 from huggingface_hub import hf_hub_download
 
 path = hf_hub_download(
-    repo_id  = "abdullahg7/cardd-yolov8s",
-    filename = "v2.0/best.pt"
+    repo_id  = "abdullahg7/AUTOPS-yolo_models",
+    filename = "V2.8.0.196/best.pt"
 )
 ```
 

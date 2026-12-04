@@ -39,7 +39,7 @@ APP_START_TIME = time.time()
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
 # ── Model config (in-memory, updated by switcher) ──────────────────────────
-_active_model_version = os.getenv("MODEL_VERSION", "v2.0/best.pt")
+_active_model_version = os.getenv("MODEL_VERSION", "V2.8.0.196/best.pt")
 
 
 # ── GET /api/admin/stats ───────────────────────────────────────────────────
@@ -344,12 +344,12 @@ def _get_available_versions() -> list[str]:
     weights_dir = Path(os.getenv("MODEL_CACHE_DIR", "./weights"))
     versions    = []
     for pt_file in weights_dir.rglob("best.pt"):
-        # e.g. weights/models--abdullahg7--cardd-yolov8s/snapshots/.../v2.0/best.pt
+        # e.g. weights/models--abdullahg7--AUTOPS-yolo_models/snapshots/.../V2.8.0.196/best.pt
         parts = pt_file.parts
         for i, part in enumerate(parts):
-            if part.startswith("v") and i + 1 < len(parts) and parts[i+1] == "best.pt":
+            if part.startswith("V") and i + 1 < len(parts) and parts[i+1] == "best.pt":
                 versions.append(f"{part}/best.pt")
-    return sorted(set(versions)) or ["v2.0/best.pt"]
+    return sorted(set(versions)) or ["V2.8.0.196/best.pt"]
 
 
 def _load_metrics() -> dict:
@@ -357,8 +357,8 @@ def _load_metrics() -> dict:
     results = {}
 
     csv_map = {
-        "v1.0/best.pt": Path(__file__).parent.parent / "data" / "results_v1.csv",
-        "v2.0/best.pt": Path(__file__).parent.parent / "data" / "results_v2.csv",
+        "V1.8.0.196/best.pt": Path(__file__).parent.parent / "data" / "results_v1.csv",
+        "V2.8.0.196/best.pt": Path(__file__).parent.parent / "data" / "results_v2.csv",
     }
 
     for version, csv_path in csv_map.items():

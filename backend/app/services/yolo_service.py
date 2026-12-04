@@ -15,8 +15,8 @@ import os
 # ── Load .env ─────────────────────────────────
 load_dotenv()
 
-HF_REPO_ID      = os.getenv("HF_REPO_ID",      "abdullahg7/cardd-yolov8s")
-MODEL_VERSION   = os.getenv("MODEL_VERSION",   "v1.0/best.pt")
+HF_REPO_ID      = os.getenv("HF_REPO_ID",      "abdullahg7/AUTOPS-yolo_models")
+MODEL_VERSION   = os.getenv("MODEL_VERSION",   "V2.8.0.196/best.pt")
 MODEL_CACHE_DIR = os.getenv("MODEL_CACHE_DIR", "./weights")
 CONF_THRESHOLD  = float(os.getenv("CONF_THRESHOLD", 0.35))
 IOU_THRESHOLD   = float(os.getenv("IOU_THRESHOLD",  0.45))
