@@ -15,7 +15,7 @@ python-multipart==0.0.28
 pillow==10.0.1
 
 # ── ML / Detection ────────────────────────────────────────────────────────
-ultralytics==8.0.196
+ultralytics==8.4.226
 huggingface-hub==1.15.0
 torch==2.5.1
 torchvision==0.20.1

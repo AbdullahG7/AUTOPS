@@ -10,13 +10,12 @@ from app.models.user import User
 from app.services.auth_service import get_current_active_user
 from app.models.detection import Detection, Session
 from app.schemas.detection import BatchDetectionResponse
-from app.services.yolo_service import run_batch_inference
+from app.services.yolo_service import run_batch_inference, get_active_version
 
 load_dotenv()
 
 ALLOWED_EXTENSIONS = os.getenv("ALLOWED_EXTENSIONS", "jpg,jpeg,png").split(",")
 MAX_FILE_SIZE_MB   = int(os.getenv("MAX_FILE_SIZE_MB", 10))
-MODEL_VERSION      = os.getenv("MODEL_VERSION", "V2.8.0.196/best.pt")
 UPLOADS_DIR        = Path(os.getenv("UPLOADS_DIR", "uploads"))
 
 router = APIRouter(prefix="/api/detect", tags=["Detection"])
@@ -87,7 +86,7 @@ async def detect_damage(
     session = Session(
         user_id          = current_user.id,
         name             = session_name.strip(),
-        model_version    = MODEL_VERSION,
+        model_version    = get_active_version(),
         total_instances  = batch_result["total_instances"],
         overall_severity = session_severity,
     )
@@ -110,7 +109,7 @@ async def detect_damage(
                 annotated_image  = img_result.get("annotated_image"),
                 results          = img_result["detections"],
                 total_instances  = img_result["total_instances"],
-                model_version    = MODEL_VERSION,
+                model_version    = get_active_version(),
                 verified         = 1 if img_result["verified"] else 0,
                 vehicle_type     = img_result.get("vehicle_type"),
                 overall_severity = img_result.get("overall_severity", {}).get("label"),
@@ -129,7 +128,7 @@ async def detect_damage(
             annotated_image  = None,
             results          = [],
             total_instances  = 0,
-            model_version    = MODEL_VERSION,
+            model_version    = get_active_version(),
             verified         = 0,
             vehicle_type     = None,
             overall_severity = "Rejected",

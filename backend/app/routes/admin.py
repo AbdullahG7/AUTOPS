@@ -10,6 +10,7 @@ PATCH /api/admin/users/{id}    — enable/disable user
 GET  /api/admin/logs           — activity logs with filter/pagination
 GET  /api/admin/model          — current model info + metrics
 PATCH /api/admin/model         — switch active model version
+POST /api/admin/model/download — download a model version from Hugging Face
 GET  /api/admin/feedback       — all user feedback
 """
 
@@ -33,14 +34,13 @@ from app.models.feedback  import Feedback
 from app.models.log       import ActivityLog
 from app.schemas.auth     import UserResponse, FeedbackResponse
 from app.services.auth_service import require_admin
+from app.services.yolo_service import (
+    get_active_version, list_model_versions, download_model_version, switch_model_version,
+)
 
 APP_START_TIME = time.time()
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
-
-# ── Model config (in-memory, updated by switcher) ──────────────────────────
-_active_model_version = os.getenv("MODEL_VERSION", "V2.8.0.196/best.pt")
-
 
 # ── GET /api/admin/stats ───────────────────────────────────────────────────
 @router.get("/stats")
@@ -164,7 +164,7 @@ def get_health(db: DBSession = Depends(get_db), _=Depends(require_admin)):
     return {
         "status":       "healthy" if db_ok and model_ok else "degraded",
         "database":     {"status": "connected" if db_ok else "error"},
-        "model":        {"status": "loaded" if model_ok else "error", "version": _active_model_version},
+        "model":        {"status": "loaded" if model_ok else "error", "version": get_active_version()},
         "system": {
             "uptime":     uptime_str,
             "memory_mb":  mem_mb,
@@ -274,138 +274,93 @@ def get_logs(
 # ── GET /api/admin/model ───────────────────────────────────────────────────
 @router.get("/model")
 def get_model_info(_=Depends(require_admin)):
-    """Return current model version, available versions, and training metrics."""
-    global _active_model_version
-
+    """Return the active version, every version in the HF repo, and training metrics."""
+    active  = get_active_version()
     metrics = _load_metrics()
-    available = _get_available_versions()
+    metrics = dict(sorted(metrics.items(), key=lambda kv: kv[0] != active))  # active first
 
     return {
-        "active_version": _active_model_version,
-        "available_versions": available,
-        "metrics": metrics,
+        "active_version": active,
+        "versions":       list_model_versions(),
+        "metrics":        metrics,
     }
+
+
+# ── POST /api/admin/model/download ────────────────────────────────────────
+@router.post("/model/download")
+def download_model(body: dict, _=Depends(require_admin)):
+    """Download a model version from the Hugging Face repo into the local cache."""
+    version = body.get("version", "").strip()
+    known   = [v["version"] for v in list_model_versions()]
+    if version not in known:
+        raise HTTPException(status_code=404, detail=f"Version '{version}' not in the repo. Available: {known}")
+
+    download_model_version(version)
+    return {"message": f"Downloaded {version}"}
 
 
 # ── PATCH /api/admin/model ────────────────────────────────────────────────
 @router.patch("/model")
 def switch_model(body: dict, _=Depends(require_admin)):
-    """Switch active model version and reload in memory immediately."""
-    global _active_model_version
-    from app.services.yolo_service import switch_model_version
-
-    new_version = body.get("version", "").strip()
-    if not new_version:
-        raise HTTPException(status_code=400, detail="version is required")
-
-    available = _get_available_versions()
-    if new_version not in available:
-        raise HTTPException(status_code=400, detail=f"Version '{new_version}' not found. Available: {available}")
+    """Switch the active model to a downloaded version and reload it in memory."""
+    version    = body.get("version", "").strip()
+    downloaded = [v["version"] for v in list_model_versions() if v["downloaded"]]
+    if version not in downloaded:
+        raise HTTPException(status_code=400, detail=f"Version '{version}' is not downloaded. Downloaded: {downloaded}")
 
     try:
-        switch_model_version(new_version)
-        _active_model_version = new_version
-        return {"message": f"Model switched to {new_version}", "active_version": new_version}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to switch model: {str(e)}")
-
-
-# ── GET /api/admin/feedback ───────────────────────────────────────────────
-@router.get("/feedback")
-def get_feedback(
-    skip:  int = Query(0,  ge=0),
-    limit: int = Query(50, ge=1, le=200),
-    db:    DBSession = Depends(get_db),
-    _=Depends(require_admin),
-):
-    total    = db.query(func.count(Feedback.id)).scalar()
-    feedbacks = db.query(Feedback).order_by(Feedback.created_at.desc()).offset(skip).limit(limit).all()
-    avg_rating = db.query(func.avg(Feedback.rating)).filter(Feedback.rating != None).scalar()
-
-    return {
-        "total":      total,
-        "avg_rating": round(float(avg_rating), 2) if avg_rating else None,
-        "feedbacks": [
-            {
-                "id":         f.id,
-                "username":   f.user.username if f.user else "deleted",
-                "message":    f.message,
-                "rating":     f.rating,
-                "created_at": f.created_at.isoformat(),
-            }
-            for f in feedbacks
-        ]
-    }
+        switch_model_version(version)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"message": f"Model switched to {version}", "active_version": version}
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────
-def _get_available_versions() -> list[str]:
-    """Scan weights directory for available model versions."""
-    weights_dir = Path(os.getenv("MODEL_CACHE_DIR", "./weights"))
-    versions    = []
-    for pt_file in weights_dir.rglob("best.pt"):
-        # e.g. weights/models--abdullahg7--AUTOPS-yolo_models/snapshots/.../V2.8.0.196/best.pt
-        parts = pt_file.parts
-        for i, part in enumerate(parts):
-            if part.startswith("V") and i + 1 < len(parts) and parts[i+1] == "best.pt":
-                versions.append(f"{part}/best.pt")
-    return sorted(set(versions)) or ["V2.8.0.196/best.pt"]
-
-
 def _load_metrics() -> dict:
     """Load training metrics from results CSV files."""
     results = {}
 
     csv_map = {
-        "V1.8.0.196/best.pt": Path(__file__).parent.parent / "data" / "results_v1.csv",
-        "V2.8.0.196/best.pt": Path(__file__).parent.parent / "data" / "results_v2.csv",
+        "V3.0.8.4.226/best.pt": Path(__file__).parent.parent / "data" / "results_V3.0.8.4.226.csv",
+        "V2.8.4.226/best.pt":   Path(__file__).parent.parent / "data" / "results_V2.8.4.226.csv",
+        "V2.8.0.196/best.pt":   Path(__file__).parent.parent / "data" / "results_v2.csv",
+        "V1.8.0.196/best.pt":   Path(__file__).parent.parent / "data" / "results_v1.csv",
     }
+
+    def pct(row, key):
+        """Metric as a percentage, or None when the column is missing (detection-only models have no mask)."""
+        v = row.get(key, "")
+        return round(float(v) * 100, 2) if v != "" else None
 
     for version, csv_path in csv_map.items():
         if not csv_path.exists():
             continue
-        rows = []
         with open(csv_path, newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                rows.append({k.strip(): v.strip() for k, v in row.items()})
-
+            rows = [{k.strip(): v.strip() for k, v in row.items()} for row in csv.DictReader(f)]
         if not rows:
             continue
 
-        # Best epoch = highest mAP50(B)
-        best = max(rows, key=lambda r: float(r.get("metrics/mAP50(B)", 0)))
-        last = rows[-1]
+        has_mask = "metrics/mAP50-95(M)" in rows[0]
+        main_key = "metrics/mAP50-95(M)" if has_mask else "metrics/mAP50-95(B)"
+        best     = max(rows, key=lambda r: float(r[main_key]))
+
+        def point(r):
+            return {
+                "epoch":         int(float(r["epoch"])),
+                "mAP50_box":     pct(r, "metrics/mAP50(B)"),
+                "mAP50_mask":    pct(r, "metrics/mAP50(M)"),
+                "mAP50_95_box":  pct(r, "metrics/mAP50-95(B)"),
+                "mAP50_95_mask": pct(r, "metrics/mAP50-95(M)"),
+                "precision":     pct(r, "metrics/precision(B)"),
+                "recall":        pct(r, "metrics/recall(B)"),
+            }
 
         results[version] = {
-            "epochs":      len(rows),
-            "best_epoch":  int(float(best.get("epoch", 0))),
-            "best": {
-                "mAP50_box":    round(float(best.get("metrics/mAP50(B)",    0)) * 100, 2),
-                "mAP50_mask":   round(float(best.get("metrics/mAP50(M)",    0) or 0) * 100, 2),
-                "mAP50_95_box": round(float(best.get("metrics/mAP50-95(B)", 0)) * 100, 2),
-                "precision":    round(float(best.get("metrics/precision(B)", 0)) * 100, 2),
-                "recall":       round(float(best.get("metrics/recall(B)",   0)) * 100, 2),
-            },
-            "final": {
-                "mAP50_box":    round(float(last.get("metrics/mAP50(B)",    0)) * 100, 2),
-                "mAP50_mask":   round(float(last.get("metrics/mAP50(M)",    0) or 0) * 100, 2),
-                "precision":    round(float(last.get("metrics/precision(B)", 0)) * 100, 2),
-                "recall":       round(float(last.get("metrics/recall(B)",   0)) * 100, 2),
-            },
-            # Full training curve for charts
-            "curve": [
-                {
-                    "epoch":     int(float(r.get("epoch", 0))),
-                    "mAP50_box": round(float(r.get("metrics/mAP50(B)", 0)) * 100, 2),
-                    "mAP50_mask":round(float(r.get("metrics/mAP50(M)", 0) or 0) * 100, 2),
-                    "precision": round(float(r.get("metrics/precision(B)", 0)) * 100, 2),
-                    "recall":    round(float(r.get("metrics/recall(B)",    0)) * 100, 2),
-                    "train_loss":round(float(r.get("train/box_loss", 0)), 4),
-                    "val_loss":  round(float(r.get("val/box_loss",   0)), 4),
-                }
-                for r in rows
-            ]
+            "epochs":     len(rows),
+            "best_epoch": int(float(best["epoch"])),
+            "has_mask":   has_mask,
+            "best":       point(best),
+            "curve":      [point(r) for r in rows],
         }
 
     return results

@@ -225,6 +225,11 @@ export async function getModelInfo() {
   return data;
 }
 
+export async function downloadModel(version) {
+  const { data } = await api.post("/api/admin/model/download", { version });
+  return data;
+}
+
 export async function switchModel(version) {
   const { data } = await api.patch("/api/admin/model", { version });
   return data;

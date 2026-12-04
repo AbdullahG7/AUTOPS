@@ -1,4 +1,4 @@
-from huggingface_hub import hf_hub_download
+from huggingface_hub import hf_hub_download, list_repo_files, try_to_load_from_cache
 from ultralytics import YOLO
 from sklearn.metrics.pairwise import cosine_similarity
 from dotenv import load_dotenv
@@ -7,7 +7,6 @@ import torchvision.transforms as transforms
 import numpy as np
 import warnings
 import base64
-import shutil
 import torch
 import cv2
 import os
@@ -16,11 +15,10 @@ import os
 load_dotenv()
 
 HF_REPO_ID      = os.getenv("HF_REPO_ID",      "abdullahg7/AUTOPS-yolo_models")
-MODEL_VERSION   = os.getenv("MODEL_VERSION",   "V2.8.0.196/best.pt")
+MODEL_VERSION   = os.getenv("MODEL_VERSION",   "V3.0.8.4.226/best.pt")
 MODEL_CACHE_DIR = os.getenv("MODEL_CACHE_DIR", "./weights")
 CONF_THRESHOLD  = float(os.getenv("CONF_THRESHOLD", 0.35))
 IOU_THRESHOLD   = float(os.getenv("IOU_THRESHOLD",  0.45))
-IMG_SIZE        = int(os.getenv("IMG_SIZE",         640))
 DEVICE_ENV      = os.getenv("DEVICE", "0")
 DEVICE          = "cpu" if DEVICE_ENV == "cpu" else int(DEVICE_ENV)
 
@@ -66,6 +64,7 @@ CLASS_CONF_THRESHOLDS = {
 
 # ── Singleton model instances ─────────────────
 _damage_model = None   # our fine-tuned CarDD model
+_damage_imgsz = None   # training image size of the active model
 _feature_model = None  # ResNet for re-identification
 _transform    = None   # image transform for ResNet
 
@@ -74,29 +73,27 @@ _transform    = None   # image transform for ResNet
 # Model Loading
 # ─────────────────────────────────────────────
 
+def _load_model_file(version: str) -> YOLO:
+    """Download (or reuse the cached) model file for a version and load it."""
+    path = hf_hub_download(repo_id=HF_REPO_ID, filename=version, cache_dir=MODEL_CACHE_DIR)
+    warnings.filterwarnings("ignore", category=FutureWarning)
+    model = YOLO(path)
+    if model.task != "segment":
+        raise ValueError(f"{version} is a '{model.task}' model. AUTOPS needs a segmentation model.")
+    return model
+
+
 def load_damage_model() -> YOLO:
-    """Load fine-tuned CarDD damage detection model."""
-    global _damage_model
+    """Load the active damage model. Inference uses the image size it was trained at."""
+    global _damage_model, _damage_imgsz
     if _damage_model is not None:
         return _damage_model
 
-    os.makedirs(MODEL_CACHE_DIR, exist_ok=True)
-    local_path = os.path.join(MODEL_CACHE_DIR, "best.pt")
-
-    if not os.path.exists(local_path):
-        print(f"📥 Downloading damage model from HuggingFace: {HF_REPO_ID}/{MODEL_VERSION}")
-        downloaded = hf_hub_download(
-            repo_id  = HF_REPO_ID,
-            filename = MODEL_VERSION,
-            cache_dir= MODEL_CACHE_DIR
-        )
-        shutil.copy(downloaded, local_path)
-        print(f"✅ Damage model cached at: {local_path}")
-    else:
-        print(f"✅ Damage model loaded from cache: {local_path}")
-
-    warnings.filterwarnings("ignore", category=FutureWarning)
-    _damage_model = YOLO(local_path)
+    print(f"📦 Loading damage model: {HF_REPO_ID}/{MODEL_VERSION}")
+    model = _load_model_file(MODEL_VERSION)
+    _damage_imgsz = int(model.ckpt["train_args"]["imgsz"])
+    _damage_model = model
+    print(f"✅ Damage model ready: {MODEL_VERSION} (imgsz {_damage_imgsz})")
     return _damage_model
 
 
@@ -310,7 +307,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
     damage_model = load_damage_model()
     results = damage_model.predict(
         source  = img,
-        imgsz   = IMG_SIZE,
+        imgsz   = _damage_imgsz,
         conf    = CONF_THRESHOLD,
         iou     = IOU_THRESHOLD,
         device  = DEVICE,
@@ -575,26 +572,33 @@ def _aggregate_detections(detections: list) -> list:
     aggregated.sort(key=lambda x: x["severity_score"], reverse=True)
     return aggregated
 
-# ── Model switcher (called by admin route) ────────────────────────────────
-def switch_model_version(version: str):
-    """
-    Switch the active damage detection model to a different version.
-    Resets the global _damage_model and reloads with the new version.
-    """
-    global MODEL_VERSION, _damage_model
-    from huggingface_hub import hf_hub_download
+# ── Model management (called by admin routes) ──────────────────────────────
+def get_active_version() -> str:
+    return MODEL_VERSION
 
-    # Download/verify the new version exists
-    hf_hub_download(
-        repo_id   = HF_REPO_ID,
-        filename  = version,
-        cache_dir = MODEL_CACHE_DIR,
-    )
 
-    # Reset global model so load_damage_model() reloads fresh
-    _damage_model = None
+def list_model_versions() -> list[dict]:
+    """All model versions in the Hugging Face repo, newest first, with download status."""
+    files    = list_repo_files(HF_REPO_ID)
+    versions = sorted((f for f in files if f.endswith("/best.pt")), reverse=True)
+    return [
+        {
+            "version":    v,
+            "downloaded": isinstance(try_to_load_from_cache(HF_REPO_ID, v, cache_dir=MODEL_CACHE_DIR), str),
+        }
+        for v in versions
+    ]
+
+
+def download_model_version(version: str) -> None:
+    hf_hub_download(repo_id=HF_REPO_ID, filename=version, cache_dir=MODEL_CACHE_DIR)
+
+
+def switch_model_version(version: str) -> None:
+    """Load a downloaded version and make it active. The old model stays active if loading fails."""
+    global MODEL_VERSION, _damage_model, _damage_imgsz
+    model = _load_model_file(version)
+    _damage_imgsz = int(model.ckpt["train_args"]["imgsz"])
+    _damage_model = model
     MODEL_VERSION = version
-
-    # Re-load immediately into memory
-    load_damage_model()
-    print(f"✅ Model switched to {version}")
+    print(f"✅ Model switched to {version} (imgsz {_damage_imgsz})")
