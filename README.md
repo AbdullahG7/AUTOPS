@@ -4,12 +4,12 @@
 ### Automated Car Damage Detection & Segmentation System
 
 [![Model](https://img.shields.io/badge/🤗_Model-abdullahg7/AUTOPS--yolo__models-yellow)](https://huggingface.co/abdullahg7/AUTOPS-yolo_models)
-[![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](https://www.gnu.org/licenses/agpl-3.0)
 [![Python](https://img.shields.io/badge/Python-3.10-blue)](https://python.org)
-[![YOLOv8](https://img.shields.io/badge/YOLOv8s--seg-Ultralytics-darkblue)](https://github.com/ultralytics/ultralytics)
+[![YOLO](https://img.shields.io/badge/YOLOv8s--seg_%7C_YOLO26s--seg-Ultralytics-darkblue)](https://github.com/ultralytics/ultralytics)
 
 A production-ready, full-stack computer vision system for automated car damage detection and instance segmentation.
-Fine-tuned on the **CarDD** benchmark dataset — **outperforming every single damage class of the paper's best model (DCN+ ResNet-101)** while being 9× lighter and 3× faster.
+Fine-tuned on the **CarDD** benchmark dataset. Our best model (YOLO26s-seg) **beats the paper's best model, DCN+ ResNet-101, on COCO box and mask AP**, with only 10.4M parameters.
 
 </div>
 
@@ -17,56 +17,29 @@ Fine-tuned on the **CarDD** benchmark dataset — **outperforming every single d
 
 ## Results
 
-### Overall Performance (Test Set)
+All numbers are **COCO AP** (IoU 0.50–0.95) on the official CarDD test set (374 images, 785 instances), computed with pycocotools — the same metric as the CarDD paper.
+Full details, per-class tables and size breakdowns are in the [model card](https://huggingface.co/abdullahg7/AUTOPS-yolo_models).
 
-| Metric | Box | Mask |
-|---|---|---|
-| **mAP@0.5** | **75.8%** | **74.4%** |
-| mAP@0.5:0.95 | 58.4% | 56.2% |
-| Precision | 76.2% | 75.3% |
-| Recall | 72.5% | 71.9% |
-| Inference Speed | ~61ms / image | |
-| Model Size | **22.5 MB** | |
-| Training Time | ~3h (RTX 3050) | |
+| Model | Used in | Params | Box AP | Mask AP |
+|---|---|---|---|---|
+| DCN+ ResNet-101 (CarDD paper's best) | — | — | 60.6 | 57.0 |
+| **YOLO26s-seg** — `V3.0.8.4.226` | Research (best) | 10.4M | **62.7** | **57.9** |
+| YOLO11s-seg — `V2.8.4.226` | Research | 10.1M | 59.8 | 54.6 |
+| YOLOv8s-seg — `V2.8.0.196` | **This app** | 11.8M | 58.3 | 55.5 |
 
-### Per-Class Performance
+### Per-Class Mask AP
 
-| Class | Box mAP50 | Mask mAP50 |
-|---|---|---|
-| Glass Shatter | 97.9% | 97.9% |
-| Tire Flat | 91.0% | 90.2% |
-| Lamp Broken | 86.8% | 88.2% |
-| Scratch | 63.2% | 60.4% |
-| Dent | 60.6% | 64.9% |
-| Crack | 55.5% | 54.0% |
-
-### Benchmark vs CarDD Paper (Box mAP@0.5)
-
-| Model | Backbone | mAP50 |
-|---|---|---|
-| Mask R-CNN | ResNet-50 | 66.3% |
-| Cascade Mask R-CNN | ResNet-50 | 64.7% |
-| HTC | ResNet-50 | 68.1% |
-| DCN | ResNet-50 | 70.9% |
-| Mask R-CNN | ResNet-101 | 67.7% |
-| HTC | ResNet-101 | 68.4% |
-| DCN | ResNet-101 | 69.8% |
-| **YOLOv8s-seg (Ours)** | — | **75.8%** |
-| DCN+ | ResNet-50 | 77.4% |
-| DCN+ | ResNet-101 | 78.8% |
-
-### Per-Class vs DCN+ ResNet-101 (Paper's Best Model)
-
-| Class | DCN+ ResNet-101 | Ours | Gain |
+| Class | DCN+ ResNet-101 | V3.0.8.4.226 | V2.8.0.196 (app) |
 |---|---|---|---|
-| Dent | 40.5% | **60.6%** | ✅ +20.1% |
-| Scratch | 34.3% | **63.2%** | ✅ +28.9% |
-| Crack | 16.6% | **55.5%** | ✅ +38.9% |
-| Glass Shatter | 92.6% | **97.9%** | ✅ +5.3% |
-| Lamp Broken | 70.8% | **86.8%** | ✅ +16.0% |
-| Tire Flat | 86.0% | **91.0%** | ✅ +5.0% |
+| Dent | **40.5** | 38.5 | 34.9 |
+| Scratch | **34.3** | 31.1 | 30.0 |
+| Crack | 16.6 | 19.3 | **20.5** |
+| Glass Shatter | 89.6 | **93.6** | 87.9 |
+| Lamp Broken | 70.8 | **77.2** | 73.0 |
+| Tire Flat | **90.0** | 88.0 | 86.8 |
 
-> Our model beats DCN+ ResNet-101 on **every individual damage class** while being **9× smaller (22.5MB vs 200MB+)** and significantly faster.
+> The app runs `V2.8.0.196` because its environment uses Ultralytics 8.0.196, which cannot load YOLO11 or YOLO26 models.
+> Dent, scratch and crack remain the hardest classes for every model, including DCN+.
 
 ---
 
@@ -76,7 +49,6 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 
 ### Detection Pipeline
 - **Instance segmentation** with pixel-level masks (not just bounding boxes)
-- **Car verification** — COCO YOLOv8 confirms a vehicle is present before running damage detection
 - **Car re-identification** — ResNet18 cosine similarity detects when multiple uploaded images belong to the same vehicle (fraud/mismatch detection)
 - **Severity scoring** — each detection is scored Minor / Moderate / Severe based on confidence, area coverage, and damage class weight
 - **Multi-angle aggregation** — upload multiple photos of the same car, get one unified damage report
@@ -106,7 +78,7 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 │                   FastAPI Backend                    │
 │  Auth · Detection · Sessions · Admin · Middleware    │
 ├──────────────┬──────────────────────────────────────┤
-│  PostgreSQL  │  YOLOv8s-seg + COCO YOLOv8 + ResNet18│
+│  PostgreSQL  │  YOLOv8s-seg + ResNet18               │
 │  (sessions,  │  (HuggingFace: abdullahg7/AUTOPS-yolo_models)│
 │  users, logs)│                                       │
 └──────────────┴──────────────────────────────────────┘
@@ -119,7 +91,6 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 | Layer | Technology |
 |---|---|
 | Detection | YOLOv8s-seg (Ultralytics) |
-| Car Verification | YOLOv8 (COCO pretrained) |
 | Re-identification | ResNet18 (cosine similarity) |
 | Model Hosting | HuggingFace Hub |
 | Backend | FastAPI + SQLAlchemy + PostgreSQL |
@@ -154,8 +125,8 @@ autops/
 │   │   ├── middleware/
 │   │   │   └── logging_middleware.py
 │   │   └── data/
-│   │       ├── results_v1.csv   # v1.0 training metrics
-│   │       └── results_v2.csv   # v2.0 training metrics
+│   │       ├── results_v1.csv   # V1.8.0.196 training metrics
+│   │       └── results_v2.csv   # V2.8.0.196 training metrics
 │   ├── uploads/                 # Raw images per session
 │   ├── weights/                 # Cached model weights
 │   ├── requirements.txt
@@ -179,12 +150,8 @@ autops/
 │   │   │   └── AdminDashboard.jsx
 │   │   └── services/api.js
 │   └── package.json
-├── model/                       # Training pipeline
-│   ├── scripts/
-│   │   ├── train.py
-│   │   ├── evaluate.py
-│   │   └── visualize.py
-│   └── cardd_seg.yaml
+├── docs/
+│   └── AUTOPS_API_postman_collection.json
 └── README.md
 ```
 
@@ -273,7 +240,7 @@ FRONTEND_URL=http://localhost:5173
 
 ## API
 
-Full Postman collection included. Key endpoints:
+Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS_API_postman_collection.json). Key endpoints:
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -306,7 +273,7 @@ Wang et al., IEEE Transactions on Intelligent Transportation Systems, 2023
 
 ## Model Weights
 
-Hosted on HuggingFace: [abdullahg7/AUTOPS-yolo_models](https://huggingface.co/abdullahg7/AUTOPS-yolo_models)
+Hosted on HuggingFace: [abdullahg7/AUTOPS-yolo_models](https://huggingface.co/abdullahg7/AUTOPS-yolo_models). The training scripts and dataset config also live there.
 
 ```python
 from huggingface_hub import hf_hub_download
