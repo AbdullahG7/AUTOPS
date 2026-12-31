@@ -54,17 +54,34 @@ DAMAGE_WEIGHTS = {
 
 # ── Per-class confidence thresholds ───────────
 CLASS_CONF_THRESHOLDS = {
-    "glass_shatter": 0.65,
-    "lamp_broken":   0.60,   # raised: false positives on intact lamps
+    "glass_shatter": 0.45,   # tuned on CarDD val (Dec 2026): F1 0.981 -> 0.993
+    "lamp_broken":   0.50,   # tuned on CarDD val (Dec 2026): F1 0.851 -> 0.862
     "dent":          0.45,   # raised: door handle confusion
     "scratch":       0.35,
     "crack":         0.35,
     "tire_flat":     0.65,
 }
 
+# ── Specialist cascade (V3.0.8.4.226 only) ────
+# lamp_broken / glass_shatter boxes with t_low <= conf < t_high are checked by a
+# YOLO26n-cls specialist. Bands tuned on CarDD val (runs/cascade/cascade_val.json).
+CASCADE_MODEL_VERSION = "V3.0.8.4.226/best.pt"
+CASCADE_BANDS = {
+    "glass_shatter": (0.05, 0.35),
+    "lamp_broken":   (0.30, 0.65),
+}
+SPECIALIST_FILES = {
+    "glass_shatter": "specialists/glass_shatter/best.pt",
+    "lamp_broken":   "specialists/lamp_broken/best.pt",
+}
+SPECIALIST_IMGSZ  = 224
+SPECIALIST_MARGIN = 0.2    # context added on each side of the box
+SPECIALIST_KEEP_P = 0.5
+
 # ── Singleton model instances ─────────────────
 _damage_model = None   # our fine-tuned CarDD model
 _damage_imgsz = None   # training image size of the active model
+_specialists  = None   # class name -> (YOLO classifier, index of that class)
 _feature_model = None  # ResNet for re-identification
 _transform    = None   # image transform for ResNet
 
@@ -97,6 +114,27 @@ def load_damage_model() -> YOLO:
     return _damage_model
 
 
+def load_specialists() -> dict:
+    """Load the lamp_broken / glass_shatter specialists (YOLO26n-cls) used by the cascade."""
+    global _specialists
+    if _specialists is not None:
+        return _specialists
+
+    specialists = {}
+    for class_name, filename in SPECIALIST_FILES.items():
+        path  = hf_hub_download(repo_id=HF_REPO_ID, filename=filename, cache_dir=MODEL_CACHE_DIR)
+        model = YOLO(path)
+        if model.task != "classify":
+            raise ValueError(f"{filename} is a '{model.task}' model. A specialist must be a classifier.")
+        index = [i for i, n in model.names.items() if n == class_name]
+        if len(index) != 1:
+            raise ValueError(f"{filename} has no class '{class_name}': {model.names}")
+        specialists[class_name] = (model, index[0])
+    _specialists = specialists
+    print(f"✅ Specialists ready: {', '.join(specialists)}")
+    return _specialists
+
+
 def load_feature_model():
     """Load ResNet18 for car re-identification feature extraction."""
     global _feature_model, _transform
@@ -125,6 +163,7 @@ def load_feature_model():
 def load_model():
     """Load all models at startup."""
     load_damage_model()
+    load_specialists()
     load_feature_model()
 
 
@@ -287,6 +326,54 @@ def calculate_severity(
 
 
 # ─────────────────────────────────────────────
+# Specialist Cascade
+# ─────────────────────────────────────────────
+
+def _cascade_active() -> bool:
+    """The bands were tuned on V3.0.8.4.226's scores, so the cascade runs only with that model."""
+    return MODEL_VERSION == CASCADE_MODEL_VERSION
+
+
+def _predict_conf() -> float:
+    """Lowest score the detector must return: the lowest cascade band reaches below CONF_THRESHOLD."""
+    if _cascade_active():
+        return min(CONF_THRESHOLD, min(t_low for t_low, _ in CASCADE_BANDS.values()))
+    return CONF_THRESHOLD
+
+
+def _crop_for_specialist(img: np.ndarray, bbox: list) -> np.ndarray:
+    """Box plus SPECIALIST_MARGIN context, clipped to the image, padded to a grey square (as in training)."""
+    h, w = img.shape[:2]
+    x1, y1, x2, y2 = bbox
+    mx, my = (x2 - x1) * SPECIALIST_MARGIN, (y2 - y1) * SPECIALIST_MARGIN
+    x1 = min(w - 1, max(0, int(x1 - mx)))
+    y1 = min(h - 1, max(0, int(y1 - my)))
+    x2 = max(x1 + 1, min(w, int(np.ceil(x2 + mx))))
+    y2 = max(y1 + 1, min(h, int(np.ceil(y2 + my))))
+    crop   = img[y1:y2, x1:x2]
+    side   = max(crop.shape[:2])
+    square = np.full((side, side, 3), 114, dtype=np.uint8)
+    oy, ox = (side - crop.shape[0]) // 2, (side - crop.shape[1]) // 2
+    square[oy:oy + crop.shape[0], ox:ox + crop.shape[1]] = crop
+    return square
+
+
+def _keep_detection(class_name: str, confidence: float, img: np.ndarray, bbox: list) -> bool:
+    """Per-class threshold, or the specialist cascade for lamp_broken / glass_shatter on V3.0.8.4.226."""
+    if _cascade_active() and class_name in CASCADE_BANDS:
+        t_low, t_high = CASCADE_BANDS[class_name]
+        if confidence >= t_high:
+            return True
+        if confidence < t_low:
+            return False
+        model, index = load_specialists()[class_name]
+        probs = model.predict(_crop_for_specialist(img, bbox), imgsz=SPECIALIST_IMGSZ,
+                              device=DEVICE, verbose=False)[0].probs
+        return float(probs.data[index]) >= SPECIALIST_KEEP_P
+    return confidence >= CLASS_CONF_THRESHOLDS.get(class_name, CONF_THRESHOLD)
+
+
+# ─────────────────────────────────────────────
 # Core Inference
 # ─────────────────────────────────────────────
 
@@ -308,7 +395,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
     results = damage_model.predict(
         source  = img,
         imgsz   = _damage_imgsz,
-        conf    = CONF_THRESHOLD,
+        conf    = _predict_conf(),
         iou     = IOU_THRESHOLD,
         device  = DEVICE,
         verbose = False
@@ -317,6 +404,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
     # ── Stage 3: Parse + Severity Scoring ──────
     detections = []
     overlay    = img.copy()   # separate layer for mask fills
+    clean      = img.copy()   # undrawn photo for specialist crops (img gets masks and labels)
 
     boxes = results.boxes
     masks = results.masks     # segmentation masks (may be None)
@@ -328,8 +416,8 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
             class_name = CLASS_NAMES[class_id]
             confidence = float(box.conf)
 
-            # ── Per-class confidence filter ────
-            if confidence < CLASS_CONF_THRESHOLDS.get(class_name, CONF_THRESHOLD):
+            # ── Per-class threshold / specialist cascade ────
+            if not _keep_detection(class_name, confidence, clean, box.xyxy[0].tolist()):
                 continue
 
             x1, y1, x2, y2 = box.xyxy[0].tolist()
@@ -580,7 +668,7 @@ def get_active_version() -> str:
 def list_model_versions() -> list[dict]:
     """All model versions in the Hugging Face repo, newest first, with download status."""
     files    = list_repo_files(HF_REPO_ID)
-    versions = sorted((f for f in files if f.endswith("/best.pt")), reverse=True)
+    versions = sorted((f for f in files if f.endswith("/best.pt") and not f.startswith("specialists/")), reverse=True)
     return [
         {
             "version":    v,

@@ -23,13 +23,13 @@ Full details, per-class tables and size breakdowns are in the [model card](https
 | Model | Used in | Params | Box AP | Mask AP |
 |---|---|---|---|---|
 | DCN+ ResNet-101 (CarDD paper's best) | — | — | 60.6 | 57.0 |
-| **YOLO26s-seg** — `V3.0.8.4.226` | Research (best) | 10.4M | **62.7** | **57.9** |
-| YOLO11s-seg — `V2.8.4.226` | Research | 10.1M | 59.8 | 54.6 |
-| YOLOv8s-seg — `V2.8.0.196` | **This app** | 11.8M | 58.3 | 55.5 |
+| **YOLO26s-seg** — `V3.0.8.4.226` | **This app** (default) | 10.4M | **62.7** | **57.9** |
+| YOLO11s-seg — `V2.8.4.226` | Selectable in Admin | 10.1M | 59.8 | 54.6 |
+| YOLOv8s-seg — `V2.8.0.196` | Selectable in Admin | 11.8M | 58.3 | 55.5 |
 
 ### Per-Class Mask AP
 
-| Class | DCN+ ResNet-101 | V3.0.8.4.226 | V2.8.0.196 (app) |
+| Class | DCN+ ResNet-101 | V3.0.8.4.226 (app) | V2.8.0.196 |
 |---|---|---|---|
 | Dent | **40.5** | 38.5 | 34.9 |
 | Scratch | **34.3** | 31.1 | 30.0 |
@@ -38,7 +38,7 @@ Full details, per-class tables and size breakdowns are in the [model card](https
 | Lamp Broken | 70.8 | **77.2** | 73.0 |
 | Tire Flat | **90.0** | 88.0 | 86.8 |
 
-> The app runs `V2.8.0.196` because its environment uses Ultralytics 8.0.196, which cannot load YOLO11 or YOLO26 models.
+> The app loads `V3.0.8.4.226` by default (Ultralytics 8.4.226). Admins can switch to any model in the HF repo from the Admin Dashboard.
 > Dent, scratch and crack remain the hardest classes for every model, including DCN+.
 
 ---
@@ -126,7 +126,9 @@ autops/
 │   │   │   └── logging_middleware.py
 │   │   └── data/
 │   │       ├── results_v1.csv   # V1.8.0.196 training metrics
-│   │       └── results_v2.csv   # V2.8.0.196 training metrics
+│   │       ├── results_v2.csv   # V2.8.0.196 training metrics
+│   │       ├── results_V2.8.4.226.csv
+│   │       └── results_V3.0.8.4.226.csv
 │   ├── uploads/                 # Raw images per session
 │   ├── weights/                 # Cached model weights
 │   ├── requirements.txt
@@ -210,7 +212,7 @@ DATABASE_URL=postgresql://user:password@localhost:5432/autops
 
 # Model
 HF_REPO_ID=abdullahg7/AUTOPS-yolo_models
-MODEL_VERSION=V2.8.0.196/best.pt
+MODEL_VERSION=V3.0.8.4.226/best.pt
 MODEL_CACHE_DIR=./weights
 UPLOADS_DIR=./uploads
 CONF_THRESHOLD=0.20
@@ -280,7 +282,7 @@ from huggingface_hub import hf_hub_download
 
 path = hf_hub_download(
     repo_id  = "abdullahg7/AUTOPS-yolo_models",
-    filename = "V2.8.0.196/best.pt"
+    filename = "V3.0.8.4.226/best.pt"
 )
 ```
 
