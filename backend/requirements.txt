@@ -1,8 +1,9 @@
-# ── AUTOPS backend — pinned to the tested conda env "cardd" (Python 3.10) ──
+# ── AUTOPS backend — pinned to the tested conda env "autops-train" (Python 3.10) ──
 # Install the CUDA build of PyTorch first (see README), then: pip install -r requirements.txt
 
 # ── Web Framework ──────────────────────────────────────────────────────────
 fastapi==0.136.1
+pydantic==2.13.4
 uvicorn[standard]==0.47.0
 
 # ── Database ───────────────────────────────────────────────────────────────
@@ -23,15 +24,8 @@ scikit-learn==1.7.2
 numpy==1.24.4
 opencv-python==4.8.1.78
 
-# ── Auth ───────────────────────────────────────────────────────────────────
+# ── Supabase (access tokens, Storage) ────────────────────────────────────
 pyjwt[crypto]==2.15.1
-python-jose[cryptography]==3.5.0
-passlib==1.7.4
-bcrypt==4.0.1
-pydantic[email]==2.13.4
-email-validator==2.3.0
-
-# ── Google OAuth ───────────────────────────────────────────────────────────
 httpx==0.28.1
 
 # ── Admin / System ─────────────────────────────────────────────────────────

@@ -54,13 +54,13 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 - **Multi-angle aggregation** — upload multiple photos of the same car, get one unified damage report
 
 ### Full-Stack Application
-- **FastAPI backend** with PostgreSQL — sessions, detections, users, logs all persisted
+- **FastAPI backend** with Supabase — Postgres for sessions, detections, profiles and logs, private Storage buckets for the images
 - **React frontend** — mobile-first, dark/light mode, responsive down to 340px
 - **Mobile image editor** — react-easy-crop with pinch/zoom, brightness/contrast/saturation, rotation, and re-detection on save
 - **Detection history** — search, filter by severity, sort, view annotated results with confidence bars
-- **User authentication** — username/password + Google OAuth2, JWT with httpOnly refresh cookies
+- **User authentication** — Supabase Auth: email and password, Google login, password reset
 - **Role-based access** — regular users see their own sessions only; admin sees everything
-- **Admin dashboard** — live stats, model metrics with training curves, user management, activity logs, feedback inbox
+- **Admin dashboard** — live stats, model metrics with training curves, user list, activity logs, feedback inbox
 - **Activity logging** — every API call logged with user, action, path, status, IP, duration
 - **Feedback system** — star-rated user feedback, visible in admin dashboard
 
@@ -73,14 +73,15 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 │                    React Frontend                    │
 │  Detect · History · Admin Dashboard · Image Editor  │
 └────────────────────┬────────────────────────────────┘
-                     │ HTTP + httpOnly cookies
+                     │ HTTP + Supabase access token (Bearer)
 ┌────────────────────▼────────────────────────────────┐
 │                   FastAPI Backend                    │
-│  Auth · Detection · Sessions · Admin · Middleware    │
+│  Detection · Sessions · Admin · Middleware           │
 ├──────────────┬──────────────────────────────────────┤
-│  PostgreSQL  │  YOLOv8s-seg + ResNet18               │
-│  (sessions,  │  (HuggingFace: abdullahg7/AUTOPS-yolo_models)│
-│  users, logs)│                                       │
+│  Supabase    │  YOLO26s-seg + ResNet18              │
+│  Auth        │  (Hugging Face:                      │
+│  Postgres    │   abdullahg7/AUTOPS-yolo_models)     │
+│  Storage     │                                      │
 └──────────────┴──────────────────────────────────────┘
 ```
 
@@ -90,11 +91,11 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 
 | Layer | Technology |
 |---|---|
-| Detection | YOLOv8s-seg (Ultralytics) |
+| Detection | YOLO26s-seg (Ultralytics) |
 | Re-identification | ResNet18 (cosine similarity) |
 | Model Hosting | HuggingFace Hub |
-| Backend | FastAPI + SQLAlchemy + PostgreSQL |
-| Auth | JWT + bcrypt + Google OAuth2 |
+| Backend | FastAPI + SQLAlchemy |
+| Database, Auth, Storage | Supabase |
 | Frontend | React + Vite |
 | Image Editor | react-easy-crop |
 
@@ -109,19 +110,20 @@ autops/
 │   │   ├── main.py
 │   │   ├── database.py
 │   │   ├── models/              # SQLAlchemy models
-│   │   │   ├── user.py          # Users + roles
+│   │   │   ├── profile.py       # Username + role of each Supabase user
 │   │   │   ├── detection.py     # Sessions + detections
 │   │   │   ├── feedback.py      # User feedback
 │   │   │   └── log.py           # Activity logs
 │   │   ├── schemas/             # Pydantic schemas
 │   │   ├── routes/              # API endpoints
-│   │   │   ├── auth.py          # Auth + Google OAuth
+│   │   │   ├── auth.py          # Own profile + feedback
 │   │   │   ├── detection.py     # Damage detection
 │   │   │   ├── sessions.py      # Session management
 │   │   │   └── admin.py         # Admin dashboard
 │   │   ├── services/
 │   │   │   ├── yolo_service.py  # Inference pipeline
-│   │   │   └── auth_service.py  # JWT + bcrypt
+│   │   │   ├── auth_service.py  # Checks Supabase access tokens
+│   │   │   └── storage_service.py  # Images in Supabase Storage
 │   │   ├── middleware/
 │   │   │   └── logging_middleware.py
 │   │   └── data/
@@ -129,7 +131,6 @@ autops/
 │   │       ├── results_v2.csv   # V2.8.0.196 training metrics
 │   │       ├── results_V2.8.4.226.csv
 │   │       └── results_V3.0.8.4.226.csv
-│   ├── uploads/                 # Raw images per session
 │   ├── weights/                 # Cached model weights
 │   ├── requirements.txt
 │   └── .env
@@ -148,10 +149,14 @@ autops/
 │   │   │   ├── Home.jsx
 │   │   │   ├── History.jsx
 │   │   │   ├── LoginPage.jsx
-│   │   │   ├── AuthCallback.jsx
+│   │   │   ├── ResetPassword.jsx
 │   │   │   └── AdminDashboard.jsx
-│   │   └── services/api.js
+│   │   └── services/
+│   │       ├── api.js           # Backend calls
+│   │       └── supabase.js      # Supabase client (login)
 │   └── package.json
+├── supabase/
+│   └── migrations/              # The database schema (the only place it is defined)
 ├── docs/
 │   └── AUTOPS_API_postman_collection.json
 └── README.md
@@ -165,14 +170,23 @@ autops/
 
 - Python 3.10+
 - Node.js 18+
-- PostgreSQL
+- A Supabase project
 - NVIDIA GPU (recommended)
+
+### Supabase
+
+1. Run the files in `supabase/migrations/` in order, in the SQL Editor.
+2. Give the backend role a password: `alter role autops_backend with password '...';`
+3. In **Authentication → URL Configuration**, set the site URL to `http://localhost:5173` and add the redirect URL `http://localhost:5173/**`.
+4. For Google login, turn on the Google provider with your client ID and secret.
+5. Sign up in the app, then make yourself admin:
+   `update public.profiles set role = 'admin' where id = (select id from auth.users where email = 'you@example.com');`
 
 ### Backend
 
 ```bash
-conda create -n cardd python=3.10
-conda activate cardd
+conda create -n autops-train python=3.10
+conda activate autops-train
 
 # Install PyTorch with CUDA first (same versions as requirements.txt)
 pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
@@ -181,17 +195,16 @@ cd backend
 pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env: DATABASE_URL (local PostgreSQL), secrets, admin account
+# Edit .env: DATABASE_URL (Session pooler string), SUPABASE_URL, SUPABASE_SECRET_KEY
 
-# Tables are created automatically on first start
-uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --port 8000
 ```
 
 ### Frontend
 
 ```bash
 cd frontend
-cp .env.example .env    # VITE_API_URL=http://localhost:8000
+cp .env.example .env    # Edit: Supabase URL and publishable key
 npm install
 npm run dev
 ```
@@ -206,52 +219,46 @@ npm run dev
 
 ## Environment Variables
 
+`backend/.env` (never commit it: the secret key gives full access)
+
 ```env
 # Database
-DATABASE_URL=postgresql://user:password@localhost:5432/autops
+# Session pooler string (port 5432), with the backend role as user
+DATABASE_URL=postgresql://autops_backend.your-project-ref:password@your-pooler-host:5432/postgres
 
-# Model
+# Supabase (the secret key stays in this file only)
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...
+
+# YOLO Model
 HF_REPO_ID=abdullahg7/AUTOPS-yolo_models
 MODEL_VERSION=V3.0.8.4.226/best.pt
 MODEL_CACHE_DIR=./weights
-UPLOADS_DIR=./uploads
-CONF_THRESHOLD=0.20
+CONF_THRESHOLD=0.30
 IOU_THRESHOLD=0.45
-IMG_SIZE=1024
 DEVICE=0
+```
 
-# Auth
-SECRET_KEY=your_secret_key_min_32_chars
-REFRESH_SECRET_KEY=your_refresh_secret_key
-ACCESS_TOKEN_EXPIRE_MINUTES=15
-REFRESH_TOKEN_EXPIRE_DAYS=7
+`frontend/.env` (these values are public)
 
-# Admin (auto-created on startup)
-ADMIN_EMAIL=admin@autops.com
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=your_admin_password
-
-# Google OAuth (optional)
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback
-FRONTEND_URL=http://localhost:5173
+```env
+VITE_API_URL=http://localhost:8000
+VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
 ---
 
 ## API
 
-Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS_API_postman_collection.json). Key endpoints:
+Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS_API_postman_collection.json). Every `/api` request needs a Supabase access token. Key endpoints:
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/auth/register` | Register |
-| POST | `/api/auth/login` | Login |
-| GET | `/api/auth/google` | Google OAuth |
+| GET | `/api/auth/me` | Own profile |
 | POST | `/api/detect/` | Detect damage |
 | GET | `/api/sessions/` | List sessions |
-| GET | `/api/sessions/{id}/images/{det_id}/raw` | Raw image |
+| GET | `/api/sessions/{id}` | One session, with signed image URLs |
 | POST | `/api/sessions/{id}/images/{det_id}/redetect` | Re-detect after edit |
 | GET | `/api/admin/stats` | Dashboard stats |
 | GET | `/api/admin/model` | Model metrics |

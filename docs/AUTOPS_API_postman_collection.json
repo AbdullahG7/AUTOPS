@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7c0520aa-0032-48ef-a1bb-c725f30b0076",
     "name": "AUTOPS — Car Damage Detection API v2.0",
-    "description": "Complete API collection for AUTOPS.\n\nCollection Variables:\n- base_url: http://localhost:8000\n- access_token: auto-set by login/register\n- session_id: auto-set after detection\n- detection_id: auto-set after detection\n\nWorkflow:\n1. Register or Login → access_token is auto-saved\n2. Detect Damage → session_id and detection_id auto-saved\n3. Use Sessions endpoints with saved IDs\n4. Admin endpoints require admin account",
+    "description": "Complete API collection for AUTOPS.\n\nCollection Variables:\n- base_url: http://localhost:8000\n- supabase_url, publishable_key: from your Supabase project\n- access_token: auto-set by login\n- session_id: auto-set after detection\n- detection_id: auto-set after detection\n\nWorkflow:\n1. Login (Supabase) → access_token is auto-saved\n2. Detect Damage → session_id and detection_id auto-saved\n3. Use Sessions endpoints with saved IDs\n4. Admin endpoints require admin account",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -35,76 +35,58 @@
       "name": "Auth",
       "item": [
         {
-          "name": "Register",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('Status is 201', () => pm.response.to.have.status(201));",
-            "const res = pm.response.json();",
-            "pm.test('Has access token', () => pm.expect(res.access_token).to.be.a('string'));",
-            "pm.test('Has user object', () => pm.expect(res.user).to.be.an('object'));",
-            "pm.collectionVariables.set('access_token', res.access_token);",
-            "console.log('Registered as:', res.user.username);"
-          ], "type": "text/javascript" } }],
+          "name": "Login (Supabase)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('access_token', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"email\": \"user@example.com\",\n  \"username\": \"testuser\",\n  \"password\": \"password123\"\n}" },
-            "url": { "raw": "{{base_url}}/api/auth/register", "host": ["{{base_url}}"], "path": ["api","auth","register"] },
-            "description": "Register a new user account.\n\nOn success: access_token saved to collection variable automatically.\nRefresh token is set as httpOnly cookie by the server."
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{publishable_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"you@example.com\",\n  \"password\": \"your_password\"\n}"
+            },
+            "url": {
+              "raw": "{{supabase_url}}/auth/v1/token?grant_type=password",
+              "host": [
+                "{{supabase_url}}"
+              ],
+              "path": [
+                "auth",
+                "v1",
+                "token"
+              ],
+              "query": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                }
+              ]
+            },
+            "description": "Log in with Supabase Auth. The access token is saved automatically and is valid for one hour."
           },
-          "response": [
-            { "name": "201 Created", "status": "Created", "code": 201,
-              "body": "{\n  \"access_token\": \"eyJ...\",\n  \"token_type\": \"bearer\",\n  \"user\": {\n    \"id\": 2,\n    \"email\": \"user@example.com\",\n    \"username\": \"testuser\",\n    \"role\": \"user\",\n    \"is_active\": true,\n    \"avatar_url\": null,\n    \"created_at\": \"2026-05-20T10:00:00Z\",\n    \"last_login\": null\n  }\n}" },
-            { "name": "400 Email Taken", "status": "Bad Request", "code": 400,
-              "body": "{\"detail\": \"Email already registered\"}" },
-            { "name": "400 Username Taken", "status": "Bad Request", "code": 400,
-              "body": "{\"detail\": \"Username already taken\"}" }
-          ]
-        },
-        {
-          "name": "Login",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-            "const res = pm.response.json();",
-            "pm.test('Has access token', () => pm.expect(res.access_token).to.be.a('string'));",
-            "pm.collectionVariables.set('access_token', res.access_token);",
-            "console.log('Logged in as:', res.user.username, '| Role:', res.user.role);"
-          ], "type": "text/javascript" } }],
-          "request": {
-            "auth": { "type": "noauth" },
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"username_or_email\": \"admin\",\n  \"password\": \"Admin@AUTOPS2025\"\n}" },
-            "url": { "raw": "{{base_url}}/api/auth/login", "host": ["{{base_url}}"], "path": ["api","auth","login"] },
-            "description": "Login with username or email.\n\nOn success: access_token saved automatically.\nRefresh token set as httpOnly cookie.\n\nDefault admin credentials:\n- username: admin\n- password: Admin@AUTOPS2025"
-          },
-          "response": [
-            { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\n  \"access_token\": \"eyJ...\",\n  \"token_type\": \"bearer\",\n  \"user\": {\n    \"id\": 1,\n    \"username\": \"admin\",\n    \"role\": \"admin\",\n    \"is_active\": true\n  }\n}" },
-            { "name": "401 Invalid Credentials", "status": "Unauthorized", "code": 401,
-              "body": "{\"detail\": \"Invalid credentials\"}" }
-          ]
-        },
-        {
-          "name": "Refresh Token",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-            "const res = pm.response.json();",
-            "pm.collectionVariables.set('access_token', res.access_token);",
-            "console.log('Token refreshed');"
-          ], "type": "text/javascript" } }],
-          "request": {
-            "auth": { "type": "noauth" },
-            "method": "POST", "header": [],
-            "url": { "raw": "{{base_url}}/api/auth/refresh", "host": ["{{base_url}}"], "path": ["api","auth","refresh"] },
-            "description": "Get new access token using the httpOnly refresh cookie.\nCookie must be present (set by login/register)."
-          },
-          "response": [
-            { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\"access_token\": \"eyJ...\", \"token_type\": \"bearer\"}" },
-            { "name": "401 No Cookie", "status": "Unauthorized", "code": 401,
-              "body": "{\"detail\": \"No refresh token\"}" }
-          ]
+          "response": []
         },
         {
           "name": "Get Current User",
@@ -119,24 +101,7 @@
           },
           "response": [
             { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\n  \"id\": 1,\n  \"email\": \"admin@autops.com\",\n  \"username\": \"admin\",\n  \"role\": \"admin\",\n  \"is_active\": true,\n  \"avatar_url\": null,\n  \"created_at\": \"2026-05-20T10:00:00Z\",\n  \"last_login\": \"2026-05-20T12:00:00Z\"\n}" }
-          ]
-        },
-        {
-          "name": "Logout",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('access_token', '');",
-            "console.log('Logged out, token cleared');"
-          ], "type": "text/javascript" } }],
-          "request": {
-            "method": "POST", "header": [],
-            "url": { "raw": "{{base_url}}/api/auth/logout", "host": ["{{base_url}}"], "path": ["api","auth","logout"] },
-            "description": "Logout — clears httpOnly refresh cookie."
-          },
-          "response": [
-            { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\"message\": \"Logged out successfully\"}" }
+              "body": "{\n  \"id\": 1,\n  \"username\": \"admin\",\n  \"role\": \"admin\",\n  \"avatar_url\": null,\n  \"created_at\": \"2026-05-20T10:00:00Z\"\n}" }
           ]
         },
         {
@@ -190,7 +155,7 @@
           },
           "response": [
             { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\n  \"session_id\": 1,\n  \"session_name\": \"Test Session\",\n  \"total_images\": 1,\n  \"verified_images\": 1,\n  \"rejected_images\": [],\n  \"total_instances\": 3,\n  \"car_groups\": [\n    {\n      \"vehicle_type\": \"car\",\n      \"image_count\": 1,\n      \"total_instances\": 3,\n      \"overall_severity\": { \"label\": \"Moderate\", \"score\": 0.54, \"color\": \"#f59e0b\" },\n      \"aggregated_damage\": [\n        { \"class_name\": \"dent\", \"count\": 2, \"severity_label\": \"Moderate\", \"max_confidence\": 0.82 }\n      ],\n      \"images\": [\n        {\n          \"filename\": \"car.jpg\",\n          \"verified\": true,\n          \"vehicle_type\": \"car\",\n          \"total_instances\": 3,\n          \"detections\": [\n            { \"class_id\": 0, \"class_name\": \"dent\", \"confidence\": 0.82, \"bbox\": [120, 80, 340, 220], \"severity_label\": \"Moderate\", \"severity_score\": 0.54, \"severity_color\": \"#f59e0b\" }\n          ],\n          \"annotated_image\": \"<base64>\",\n          \"overall_severity\": { \"label\": \"Moderate\", \"score\": 0.54 }\n        }\n      ]\n    }\n  ]\n}" },
+              "body": "{\n  \"session_id\": 1,\n  \"session_name\": \"Test Session\",\n  \"total_images\": 1,\n  \"verified_images\": 1,\n  \"rejected_images\": [],\n  \"total_instances\": 3,\n  \"car_groups\": [\n    {\n      \"vehicle_type\": \"car\",\n      \"image_count\": 1,\n      \"total_instances\": 3,\n      \"overall_severity\": { \"label\": \"Moderate\", \"score\": 0.54, \"color\": \"#f59e0b\" },\n      \"aggregated_damage\": [\n        { \"class_name\": \"dent\", \"count\": 2, \"severity_label\": \"Moderate\", \"max_confidence\": 0.82 }\n      ],\n      \"images\": [\n        {\n          \"filename\": \"car.jpg\",\n          \"verified\": true,\n          \"vehicle_type\": \"car\",\n          \"total_instances\": 3,\n          \"detections\": [\n            { \"class_id\": 0, \"class_name\": \"dent\", \"confidence\": 0.82, \"bbox\": [120, 80, 340, 220], \"severity_label\": \"Moderate\", \"severity_score\": 0.54, \"severity_color\": \"#f59e0b\" }\n          ],\n          \"annotated_url\": \"https://...\",\n          \"overall_severity\": { \"label\": \"Moderate\", \"score\": 0.54 }\n        }\n      ]\n    }\n  ]\n}" },
             { "name": "400 No session_name", "status": "Bad Request", "code": 400,
               "body": "{\"detail\": \"session_name is required\"}" },
             { "name": "401 Unauthorized", "status": "Unauthorized", "code": 401,
@@ -240,22 +205,9 @@
           },
           "response": [
             { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\n  \"id\": 1,\n  \"name\": \"Test Session\",\n  \"total_instances\": 3,\n  \"detections\": [ { \"id\": 1, \"image_filename\": \"car.jpg\", \"annotated_image\": \"<base64>\", \"results\": [...] } ]\n}" },
+              "body": "{\n  \"id\": 1,\n  \"name\": \"Test Session\",\n  \"total_instances\": 3,\n  \"detections\": [ { \"id\": 1, \"image_filename\": \"car.jpg\", \"photo_url\": \"https://...\", \"annotated_url\": \"https://...\", \"results\": [...] } ]\n}" },
             { "name": "404 Not Found", "status": "Not Found", "code": 404,
               "body": "{\"detail\": \"Session not found\"}" }
-          ]
-        },
-        {
-          "name": "Get Raw Image",
-          "request": {
-            "method": "GET", "header": [],
-            "url": { "raw": "{{base_url}}/api/sessions/{{session_id}}/images/{{detection_id}}/raw", "host": ["{{base_url}}"], "path": ["api","sessions","{{session_id}}","images","{{detection_id}}","raw"] },
-            "description": "Serve the original (unannotated) image file from disk. Returns JPEG bytes."
-          },
-          "response": [
-            { "name": "200 Image", "status": "OK", "code": 200, "body": "<binary JPEG data>" },
-            { "name": "404 Not Found", "status": "Not Found", "code": 404,
-              "body": "{\"detail\": \"Raw image file not found on disk\"}" }
           ]
         },
         {
@@ -379,21 +331,7 @@
           },
           "response": [
             { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\n  \"total\": 5,\n  \"users\": [\n    { \"id\": 1, \"username\": \"admin\", \"email\": \"admin@autops.com\", \"role\": \"admin\", \"is_active\": true, \"sessions\": 0 }\n  ]\n}" }
-          ]
-        },
-        {
-          "name": "Toggle User Status",
-          "request": {
-            "method": "PATCH",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"is_active\": false\n}" },
-            "url": { "raw": "{{base_url}}/api/admin/users/2", "host": ["{{base_url}}"], "path": ["api","admin","users","2"] },
-            "description": "Admin only. Enable or disable a user account. Cannot modify admin accounts."
-          },
-          "response": [
-            { "name": "200 OK", "status": "OK", "code": 200,
-              "body": "{\"message\": \"User disabled\", \"is_active\": false}" }
+              "body": "{\n  \"total\": 5,\n  \"users\": [\n    { \"id\": 1, \"username\": \"admin\", \"role\": \"admin\", \"sessions\": 0 }\n  ]\n}" }
           ]
         },
         {
@@ -406,7 +344,7 @@
               "query": [
                 { "key": "skip",    "value": "0",  "description": "Pagination offset" },
                 { "key": "limit",   "value": "50", "description": "Max results (1-200)" },
-                { "key": "action",  "value": "",   "description": "Filter by action: login|register|logout|detect|delete_session|...", "disabled": true },
+                { "key": "action",  "value": "",   "description": "Filter by action: detect|list_sessions|session_action|update_session|delete_session|feedback|admin_view|admin_action", "disabled": true },
                 { "key": "user_id", "value": "",   "description": "Filter by user ID", "disabled": true },
                 { "key": "status",  "value": "",   "description": "Filter by HTTP status: 200|401|404|500", "disabled": true }
               ]
@@ -470,6 +408,8 @@
 
   ],
   "variable": [
+    { "key": "supabase_url", "value": "https://your-project-ref.supabase.co" },
+    { "key": "publishable_key", "value": "" },
     { "key": "base_url",     "value": "http://localhost:8000", "description": "API base URL" },
     { "key": "access_token", "value": "",    "description": "Auto-set by Login/Register test script" },
     { "key": "session_id",   "value": "1",   "description": "Auto-set after Detect Damage" },
