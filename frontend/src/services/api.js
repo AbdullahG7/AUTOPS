@@ -1,104 +1,29 @@
 import axios from "axios";
+import { supabase } from "./supabase";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-const api = axios.create({
-  baseURL:         BASE_URL,
-  withCredentials: true,   // send httpOnly cookies automatically
-});
+const api = axios.create({ baseURL: BASE_URL });
 
-// ── Token stored in memory only (not localStorage) ─────────────────────────
-let _accessToken = null;
-
-export function setAccessToken(token) { _accessToken = token; }
-export function getAccessToken()      { return _accessToken;  }
-export function clearAccessToken()    { _accessToken = null;  }
-
-// ── Axios interceptor — attach access token to every request ──────────────
-api.interceptors.request.use((config) => {
-  if (_accessToken) {
-    config.headers.Authorization = `Bearer ${_accessToken}`;
-  }
+// ── Send the Supabase access token with every request ──────────────────────
+api.interceptors.request.use(async (config) => {
+  const { data, error } = await supabase.auth.getSession();   // refreshes an expired token
+  if (error) throw error;
+  if (data.session) config.headers.Authorization = `Bearer ${data.session.access_token}`;
   return config;
 });
 
-// ── Axios interceptor — auto-refresh on 401 ───────────────────────────────
-let _refreshing = false;
-let _queue      = [];
-
+// ── The backend refused the login: log out, and the router shows the login page ──
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
-    const original = error.config;
-
-    // If 401 and not already retrying and not a refresh/login request
-    if (
-      error.response?.status === 401 &&
-      !original._retry &&
-      !original.url.includes("/auth/refresh") &&
-      !original.url.includes("/auth/login")
-    ) {
-      if (_refreshing) {
-        // Queue requests while refreshing
-        return new Promise((resolve, reject) => {
-          _queue.push({ resolve, reject });
-        }).then((token) => {
-          original.headers.Authorization = `Bearer ${token}`;
-          return api(original);
-        });
-      }
-
-      original._retry = true;
-      _refreshing     = true;
-
-      try {
-        const { data } = await api.post("/api/auth/refresh");
-        setAccessToken(data.access_token);
-        _queue.forEach(({ resolve }) => resolve(data.access_token));
-        _queue      = [];
-        _refreshing = false;
-        original.headers.Authorization = `Bearer ${data.access_token}`;
-        return api(original);
-      } catch (refreshErr) {
-        _queue.forEach(({ reject }) => reject(refreshErr));
-        _queue      = [];
-        _refreshing = false;
-        clearAccessToken();
-        // Redirect to login
-        window.location.href = "/login";
-        return Promise.reject(refreshErr);
-      }
-    }
-
-    return Promise.reject(error);
+    if (error.response?.status === 401) await supabase.auth.signOut({ scope: "local" });
+    throw error;
   }
 );
 
 
 // ── Auth ───────────────────────────────────────────────────────────────────
-
-export async function register(email, username, password) {
-  const { data } = await api.post("/api/auth/register", { email, username, password });
-  setAccessToken(data.access_token);
-  return data;
-}
-
-export async function login(username_or_email, password) {
-  const { data } = await api.post("/api/auth/login", { username_or_email, password });
-  setAccessToken(data.access_token);
-  return data;
-}
-
-export async function logout() {
-  await api.post("/api/auth/logout");
-  clearAccessToken();
-}
-
-export async function refreshAccessToken() {
-  const { data } = await api.post("/api/auth/refresh");
-  setAccessToken(data.access_token);
-  return data;
-}
 
 export async function getMe() {
   const { data } = await api.get("/api/auth/me");
@@ -178,10 +103,6 @@ export async function copyDetectionImage(sessionId, detectionId, imageData, copy
   return data;
 }
 
-export function getRawImageUrl(sessionId, detectionId) {
-  return `${BASE_URL}/api/sessions/${sessionId}/images/${detectionId}/raw`;
-}
-
 export async function getHistory(skip = 0, limit = 20) {
   return getSessions({ skip, limit });
 }
@@ -203,11 +124,6 @@ export async function getAdminUsers({ skip=0, limit=20, search="" } = {}) {
   const params = new URLSearchParams({ skip, limit });
   if (search) params.append("search", search);
   const { data } = await api.get(`/api/admin/users?${params}`);
-  return data;
-}
-
-export async function toggleUser(userId, isActive) {
-  const { data } = await api.patch(`/api/admin/users/${userId}`, { is_active: isActive });
   return data;
 }
 

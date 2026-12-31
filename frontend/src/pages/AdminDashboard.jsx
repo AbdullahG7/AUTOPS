@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import {
   getAdminStats, getAdminHealth, getAdminUsers,
-  toggleUser, getAdminLogs, getModelInfo,
+  getAdminLogs, getModelInfo,
   switchModel, downloadModel, getAdminFeedback,
 } from "../services/api";
 
@@ -249,14 +249,9 @@ export default function AdminDashboard() {
       setLoading(false); }
   }, [userSearch, logFilter]);
 
-  useEffect(() => { load(tab); }, [tab]);
+  useEffect(() => { load(tab); }, [tab, logFilter]);
 
   const handleTabChange = (t) => { setTab(t); };
-
-  const handleToggleUser = async (userId, current) => {
-    await toggleUser(userId, !current);
-    load("Users");
-  };
 
   const handleDownloadModel = async (version) => {
     setSwitching(true);
@@ -295,7 +290,6 @@ export default function AdminDashboard() {
         .adm-table tr:hover td{background:var(--bg-hover);}
         .adm-input{background:var(--bg-elevated);border:1px solid var(--border);border-radius:8px;padding:0.45rem 0.75rem;color:var(--text-primary);font-size:0.82rem;outline:none;transition:border-color 0.2s;}
         .adm-input:focus{border-color:var(--accent);}
-        .toggle-btn{padding:3px 10px;border-radius:6px;font-size:0.72rem;font-weight:600;cursor:pointer;border:1px solid;transition:all 0.15s;}
         @media(max-width:600px){
           .adm-grid{grid-template-columns:1fr 1fr;}
           .adm-table thead{display:none;}
@@ -543,12 +537,11 @@ export default function AdminDashboard() {
             </div>
             <div style={{overflowX:"auto"}}>
               <table className="adm-table">
-                <thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Sessions</th><th>Last Login</th><th>Status</th></tr></thead>
+                <thead><tr><th>Username</th><th>Role</th><th>Sessions</th><th>Joined</th></tr></thead>
                 <tbody>
                   {users.users.map(u => (
                     <tr key={u.id}>
                       <td style={{fontWeight:"500",color:"var(--text-primary)"}}>{u.username}</td>
-                      <td>{u.email}</td>
                       <td>
                         {u.role === "admin"
                           ? <span style={{color:"var(--accent)",fontWeight:"700",fontSize:"0.72rem"}}>ADMIN</span>
@@ -556,20 +549,7 @@ export default function AdminDashboard() {
                         }
                       </td>
                       <td>{u.sessions}</td>
-                      <td style={{color:"var(--text-faint)",fontSize:"0.75rem"}}>{u.last_login ? new Date(u.last_login).toLocaleDateString() : "Never"}</td>
-                      <td>
-                        {u.role !== "admin" && (
-                          <button className="toggle-btn"
-                            onClick={() => handleToggleUser(u.id, u.is_active)}
-                            style={{
-                              background: u.is_active ? "#22c55e18" : "#ef444418",
-                              color:      u.is_active ? "#22c55e"   : "#ef4444",
-                              borderColor:u.is_active ? "#22c55e44" : "#ef444444",
-                            }}>
-                            {u.is_active ? "Active" : "Disabled"}
-                          </button>
-                        )}
-                      </td>
+                      <td style={{color:"var(--text-faint)",fontSize:"0.75rem"}}>{new Date(u.created_at).toLocaleDateString()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -584,9 +564,9 @@ export default function AdminDashboard() {
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"1rem",flexWrap:"wrap",gap:"0.5rem"}}>
               <h3 style={{margin:0}}>{logs.total} Log Entries</h3>
               <div style={{display:"flex",gap:"0.5rem"}}>
-                <select className="adm-input" value={logFilter} onChange={e => { setLogFilter(e.target.value); load("Logs"); }}>
+                <select className="adm-input" value={logFilter} onChange={e => setLogFilter(e.target.value)}>
                   <option value="">All actions</option>
-                  {["login","register","logout","detect","list_sessions","delete_session","update_session","admin_view","admin_action","feedback","token_refresh"].map(a => (
+                  {["detect","list_sessions","session_action","update_session","delete_session","feedback","admin_view","admin_action"].map(a => (
                     <option key={a} value={a}>{a}</option>
                   ))}
                 </select>

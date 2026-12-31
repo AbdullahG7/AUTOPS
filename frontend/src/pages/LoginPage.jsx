@@ -1,27 +1,35 @@
 import { useState } from "react";
-import { useNavigate, Navigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 export default function LoginPage() {
-  const { user, login, register, loading } = useAuth();
-  const navigate = useNavigate();
+  const { user, login, loginWithGoogle, register, sendPasswordReset, loading, profileError, linkError } = useAuth();
 
-  const [mode,     setMode]     = useState("login");   // "login" | "register"
-  const [form,     setForm]     = useState({ email: "", username: "", password: "", usernameOrEmail: "" });
+  const [mode,     setMode]     = useState("login");   // "login" | "register" | "reset"
+  const [form,     setForm]     = useState({ email: "", username: "", password: "" });
   const [error,    setError]    = useState(null);
+  const [notice,   setNotice]   = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Already logged in — redirect
-  if (!loading && user) return <Navigate to="/" replace />;
+  if (!loading && (user || profileError)) return <Navigate to="/" replace />;
 
   const set = (field) => (e) => setForm(f => ({ ...f, [field]: e.target.value }));
 
+  const switchMode = (next) => { setMode(next); setError(null); setNotice(null); };
+
+  const handleGoogle = () => loginWithGoogle().catch((err) => setError(err.message));
+
   const handleSubmit = async () => {
     setError(null);
+    setNotice(null);
     setSubmitting(true);
     try {
       if (mode === "login") {
-        await login(form.usernameOrEmail, form.password);
+        await login(form.email, form.password);
+      } else if (mode === "reset") {
+        await sendPasswordReset(form.email);
+        setNotice("If this email has an account, a reset link is on its way.");
       } else {
         if (!form.email || !form.username || !form.password) {
           setError("All fields are required"); return;
@@ -30,10 +38,10 @@ export default function LoginPage() {
           setError("Password must be at least 8 characters"); return;
         }
         await register(form.email, form.username, form.password);
+        setNotice("Check your email and open the link to confirm your account.");
       }
-      navigate("/");
     } catch (err) {
-      setError(err.response?.data?.detail || "Something went wrong. Please try again.");
+      setError(err.message);
     } finally {
       setSubmitting(false);
     }
@@ -97,21 +105,19 @@ export default function LoginPage() {
 
           {/* Tabs */}
           <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: "1.5rem" }}>
-            <button className={`auth-tab ${mode==="login"?"on":""}`}   onClick={() => { setMode("login");    setError(null); }}>Sign In</button>
-            <button className={`auth-tab ${mode==="register"?"on":""}`} onClick={() => { setMode("register"); setError(null); }}>Register</button>
+            <button className={`auth-tab ${mode==="login"?"on":""}`}   onClick={() => switchMode("login")}>Sign In</button>
+            <button className={`auth-tab ${mode==="register"?"on":""}`} onClick={() => switchMode("register")}>Register</button>
           </div>
 
           {/* Fields */}
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
 
-            {mode === "register" && (
-              <div>
-                <label className="field-label">Email</label>
-                <input className="auth-input" type="email" placeholder="you@example.com"
-                  value={form.email} onChange={set("email")}
-                  onKeyDown={(e) => e.key === "Enter" && handleSubmit()} />
-              </div>
-            )}
+            <div>
+              <label className="field-label">Email</label>
+              <input className="auth-input" type="email" placeholder="you@example.com"
+                value={form.email} onChange={set("email")}
+                onKeyDown={(e) => e.key === "Enter" && handleSubmit()} />
+            </div>
 
             {mode === "register" && (
               <div>
@@ -122,42 +128,47 @@ export default function LoginPage() {
               </div>
             )}
 
-            {mode === "login" && (
+            {mode !== "reset" && (
               <div>
-                <label className="field-label">Email or Username</label>
-                <input className="auth-input" type="text" placeholder="Email or username"
-                  value={form.usernameOrEmail} onChange={set("usernameOrEmail")}
+                <label className="field-label">Password</label>
+                <input className="auth-input" type="password"
+                  placeholder={mode === "register" ? "Min. 8 characters" : "Password"}
+                  value={form.password} onChange={set("password")}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()} />
               </div>
             )}
 
-            <div>
-              <label className="field-label">Password</label>
-              <input className="auth-input" type="password"
-                placeholder={mode === "register" ? "Min. 8 characters" : "Password"}
-                value={form.password} onChange={set("password")}
-                onKeyDown={(e) => e.key === "Enter" && handleSubmit()} />
-            </div>
-
             {/* Error */}
-            {error && (
+            {(error || linkError) && (
               <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--danger)", borderRadius: "8px", padding: "0.65rem 0.85rem", color: "var(--danger)", fontSize: "0.82rem" }}>
-                {error}
+                {error || linkError}
+              </div>
+            )}
+            {notice && (
+              <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--success)", borderRadius: "8px", padding: "0.65rem 0.85rem", color: "var(--success)", fontSize: "0.82rem" }}>
+                {notice}
               </div>
             )}
 
             <button className="auth-btn" onClick={handleSubmit} disabled={submitting}>
-              {submitting ? "..." : mode === "login" ? "Sign In" : "Create Account"}
+              {submitting ? "..." : { login: "Sign In", register: "Create Account", reset: "Send Reset Link" }[mode]}
             </button>
 
-            {/* Google OAuth placeholder */}
+            {mode === "login" && (
+              <button onClick={() => switchMode("reset")}
+                style={{ background: "none", border: "none", color: "var(--text-muted)", fontSize: "0.78rem", cursor: "pointer" }}>
+                Forgot your password?
+              </button>
+            )}
+
+            {/* Google login */}
             <div style={{ position: "relative", textAlign: "center" }}>
               <div style={{ position: "absolute", top: "50%", left: 0, right: 0, height: "1px", background: "var(--border)" }} />
               <span style={{ position: "relative", background: "var(--bg-surface)", padding: "0 0.75rem", fontSize: "0.75rem", color: "var(--text-faint)" }}>or</span>
             </div>
 
             <button
-              onClick={() => window.location.href = `${import.meta.env.VITE_API_URL || "http://localhost:8000"}/api/auth/google`}
+              onClick={handleGoogle}
               style={{ width: "100%", background: "var(--bg-elevated)", color: "var(--text-secondary)", border: "1px solid var(--border)", borderRadius: "8px", padding: "0.65rem", fontSize: "0.88rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", transition: "border-color 0.2s" }}>
               <svg width="18" height="18" viewBox="0 0 48 48">
                 <path fill="#FFC107" d="M43.6 20H24v8h11.3C33.7 33.1 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 7.9 3l5.7-5.7C34.1 6.5 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20c11 0 19.6-8 19.6-20 0-1.3-.1-2.7-.4-4z"/>

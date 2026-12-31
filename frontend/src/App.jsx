@@ -7,7 +7,7 @@ import Home               from "./pages/Home";
 import History            from "./pages/History";
 import LoginPage          from "./pages/LoginPage";
 import AdminDashboard     from "./pages/AdminDashboard";
-import AuthCallback       from "./pages/AuthCallback";
+import ResetPassword      from "./pages/ResetPassword";
 
 export default function App() {
   return (
@@ -15,10 +15,10 @@ export default function App() {
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           {/* Public */}
-          <Route path="/login"         element={<LoginPage />}    />
-          <Route path="/auth/callback" element={<AuthCallback />} />
+          <Route path="/login" element={<LoginPage />} />
 
           {/* Protected — all authenticated users */}
+          <Route path="/reset-password" element={<ProtectedRoute><ResetPassword /></ProtectedRoute>} />
           <Route path="/" element={
             <ProtectedRoute>
               <Navbar />

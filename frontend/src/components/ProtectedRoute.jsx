@@ -11,7 +11,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 export default function ProtectedRoute({ children, adminOnly = false }) {
-  const { user, loading } = useAuth();
+  const { user, loading, profileError, logout } = useAuth();
 
   if (loading) {
     return (
@@ -36,6 +36,16 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
         `}</style>
         <div className="spinner" />
         <p style={{ color: "var(--text-faint)", fontSize: "0.85rem" }}>Loading...</p>
+      </div>
+    );
+  }
+
+  if (profileError) {
+    return (
+      <div style={{ padding: "3rem 1rem", textAlign: "center", color: "var(--danger)", fontSize: "0.9rem" }}>
+        <p style={{ marginBottom: "1rem" }}>{profileError}</p>
+        <button onClick={() => window.location.reload()}>Try again</button>{" "}
+        <button onClick={logout}>Log out</button>
       </div>
     );
   }

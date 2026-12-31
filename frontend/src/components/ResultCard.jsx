@@ -61,7 +61,7 @@ export default function ResultCard({ result }) {
         {/* Image */}
         <div style={{ position: "relative" }}>
           <img
-            src={`data:image/jpeg;base64,${result.annotated_image}`}
+            src={result.annotated_url}
             alt={result.filename}
             style={{
               width: "100%", display: "block",

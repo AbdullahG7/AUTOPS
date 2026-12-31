@@ -108,8 +108,8 @@ function ViewModal({session, onClose}) {
 
         {/* Main image */}
         <div style={{background:"#000",display:"flex",alignItems:"center",justifyContent:"center",minHeight:"220px",flex:1,overflow:"hidden"}}>
-          {img?.annotated_image
-            ? <img src={`data:image/jpeg;base64,${img.annotated_image}`} style={{maxWidth:"100%",maxHeight:"380px",objectFit:"contain"}} />
+          {img?.annotated_url
+            ? <img src={img.annotated_url} style={{maxWidth:"100%",maxHeight:"380px",objectFit:"contain"}} />
             : <p style={{color:"var(--text-faint)",fontSize:"0.85rem"}}>No annotated image</p>
           }
         </div>
@@ -119,8 +119,8 @@ function ViewModal({session, onClose}) {
           <div style={{display:"flex",gap:"0.5rem",padding:"0.65rem 1rem",overflowX:"auto",borderTop:"1px solid var(--border)",flexShrink:0}}>
             {images.map((im,i) => (
               <div key={im.id} onClick={() => setCur(i)} style={{flexShrink:0,width:"68px",height:"50px",border:`2px solid ${cur===i?"var(--accent)":"var(--border)"}`,borderRadius:"6px",overflow:"hidden",cursor:"pointer"}}>
-                {im.annotated_image
-                  ? <img src={`data:image/jpeg;base64,${im.annotated_image}`} style={{width:"100%",height:"100%",objectFit:"cover"}} />
+                {im.annotated_url
+                  ? <img src={im.annotated_url} style={{width:"100%",height:"100%",objectFit:"cover"}} />
                   : <div style={{width:"100%",height:"100%",background:"var(--bg-elevated)"}} />
                 }
               </div>
@@ -247,7 +247,7 @@ function ImageEditorModal({session, onClose, onSaved}) {
               <div key={img.id} onClick={() => setSelIdx(i)}
                 style={{flexShrink:0,width:"56px",height:"42px",border:`2px solid ${selIdx===i?"var(--accent)":"var(--border)"}`,borderRadius:"6px",overflow:"hidden",cursor:"pointer",transition:"border-color 0.15s"}}>
                 {/* Show annotated thumbnail in selector, raw in editor */}
-                <img src={`data:image/jpeg;base64,${img.annotated_image}`} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}} />
+                <img src={img.annotated_url} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}} />
               </div>
             ))}
           </div>
@@ -256,7 +256,7 @@ function ImageEditorModal({session, onClose, onSaved}) {
         {/* Editor — passes RAW image (no detection labels) */}
         <div style={{flex:1,minHeight:0,display:"flex",flexDirection:"column"}}>
           <ImageEditor
-            rawImageSrc={`${import.meta.env.VITE_API_URL || "http://localhost:8000"}/api/sessions/${session.id}/images/${current.id}/raw`}
+            rawImageSrc={current.photo_url}
             filename={current.image_filename}
             sessionName={session.name}
             onReplace={handleReplace}
@@ -305,8 +305,8 @@ function DeleteModal({session, onConfirm, onCancel}) {
                 {images.map(img => (
                   <label key={img.id} style={{display:"flex",alignItems:"center",gap:"0.6rem",background:"var(--bg-elevated)",borderRadius:"8px",padding:"0.5rem 0.75rem",cursor:"pointer",border:`1px solid ${selected.has(img.id)?"var(--danger)":"var(--border)"}`}}>
                     <input type="checkbox" checked={selected.has(img.id)} onChange={() => toggleImg(img.id)} style={{accentColor:"var(--danger)",width:"15px",height:"15px"}} />
-                    {img.annotated_image
-                      ? <img src={`data:image/jpeg;base64,${img.annotated_image}`} style={{width:"40px",height:"30px",objectFit:"cover",borderRadius:"4px"}} />
+                    {img.annotated_url
+                      ? <img src={img.annotated_url} style={{width:"40px",height:"30px",objectFit:"cover",borderRadius:"4px"}} />
                       : <div style={{width:"40px",height:"30px",background:"var(--bg-surface)",borderRadius:"4px"}} />
                     }
                     <span style={{fontSize:"0.8rem",color:"var(--text-secondary)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{img.image_filename}</span>
