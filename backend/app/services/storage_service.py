@@ -7,6 +7,7 @@ Every function raises on a failed request.
 
 import os
 import uuid
+from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
@@ -55,3 +56,16 @@ def signed_urls(bucket: str, paths: list[str]) -> dict[str, str]:
 def delete(bucket: str, paths: list[str]) -> None:
     if paths:
         _client.request("DELETE", f"/object/{bucket}", json={"prefixes": paths}).raise_for_status()
+
+
+# ── Images ─────────────────────────────────────────────────────────────────
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+
+
+def upload_photo(session_id: int, filename: str, data: bytes) -> str:
+    extension = Path(filename).suffix.lower()
+    return upload(PHOTOS, session_id, data, extension, IMAGE_TYPES[extension])
+
+
+def upload_jpeg(bucket: str, session_id: int, data: bytes) -> str:
+    return upload(bucket, session_id, data, ".jpg", "image/jpeg")

@@ -6,7 +6,6 @@ Admin-only endpoints. All require require_admin dependency.
 GET  /api/admin/stats          — dashboard stats
 GET  /api/admin/health         — app + DB + model health
 GET  /api/admin/users          — list all users
-PATCH /api/admin/users/{id}    — enable/disable user
 GET  /api/admin/logs           — activity logs with filter/pagination
 GET  /api/admin/model          — current model info + metrics
 PATCH /api/admin/model         — switch active model version
@@ -22,17 +21,17 @@ import psutil
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from typing import Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, desc
-from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.orm import Session as DBSession, joinedload
 
 from app.database import get_db, engine
-from app.models.user      import User, UserRole
+from app.models.profile   import Profile
 from app.models.detection import Session as DetSession, Detection
 from app.models.feedback  import Feedback
 from app.models.log       import ActivityLog
-from app.schemas.auth     import UserResponse, FeedbackResponse
 from app.services.auth_service import require_admin
 from app.services.yolo_service import (
     get_active_version, list_model_versions, download_model_version, switch_model_version,
@@ -47,7 +46,7 @@ router = APIRouter(prefix="/api/admin", tags=["Admin"])
 def get_stats(db: DBSession = Depends(get_db), _=Depends(require_admin)):
     """Dashboard overview stats."""
 
-    total_users    = db.query(func.count(User.id)).scalar()
+    total_users    = db.query(func.count(Profile.id)).scalar()
     total_sessions = db.query(func.count(DetSession.id)).scalar()
     total_detections = db.query(func.count(Detection.id)).scalar()
     total_instances  = db.query(func.sum(DetSession.total_instances)).scalar() or 0
@@ -83,12 +82,12 @@ def get_stats(db: DBSession = Depends(get_db), _=Depends(require_admin)):
 
     # New users per day (last 30 days)
     daily_users = db.query(
-        func.date(User.created_at).label("date"),
-        func.count(User.id).label("count")
+        func.date(Profile.created_at).label("date"),
+        func.count(Profile.id).label("count")
     ).filter(
-        User.created_at >= thirty_days_ago
-    ).group_by(func.date(User.created_at))\
-     .order_by(func.date(User.created_at)).all()
+        Profile.created_at >= thirty_days_ago
+    ).group_by(func.date(Profile.created_at))\
+     .order_by(func.date(Profile.created_at)).all()
 
     # Recent sessions
     recent = db.query(DetSession)\
@@ -182,14 +181,11 @@ def list_users(
     db:     DBSession     = Depends(get_db),
     _=Depends(require_admin),
 ):
-    query = db.query(User)
+    query = db.query(Profile, func.count(DetSession.id)).outerjoin(DetSession).group_by(Profile.id)
     if search:
-        query = query.filter(
-            (User.username.ilike(f"%{search}%")) |
-            (User.email.ilike(f"%{search}%"))
-        )
+        query = query.filter(Profile.username.ilike(f"%{search}%"))
     total = query.count()
-    users = query.order_by(User.created_at.desc()).offset(skip).limit(limit).all()
+    rows  = query.order_by(Profile.created_at.desc()).offset(skip).limit(limit).all()
 
     return {
         "total": total,
@@ -197,39 +193,13 @@ def list_users(
             {
                 "id":         u.id,
                 "username":   u.username,
-                "email":      u.email,
                 "role":       u.role,
-                "is_active":  u.is_active,
                 "created_at": u.created_at.isoformat(),
-                "last_login": u.last_login.isoformat() if u.last_login else None,
-                "sessions":   db.query(func.count(DetSession.id)).filter(DetSession.user_id == u.id).scalar(),
+                "sessions":   sessions,
             }
-            for u in users
+            for u, sessions in rows
         ]
     }
-
-
-# ── PATCH /api/admin/users/{id} ───────────────────────────────────────────
-@router.patch("/users/{user_id}")
-def toggle_user(
-    user_id: int,
-    body:    dict,
-    db:      DBSession = Depends(get_db),
-    admin:   User      = Depends(require_admin),
-):
-    """Enable or disable a user account."""
-    if user_id == admin.id:
-        raise HTTPException(status_code=400, detail="Cannot modify your own account")
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    if user.role == UserRole.admin:
-        raise HTTPException(status_code=400, detail="Cannot modify admin accounts")
-
-    user.is_active = body.get("is_active", user.is_active)
-    db.commit()
-    return {"message": f"User {'enabled' if user.is_active else 'disabled'}", "is_active": user.is_active}
 
 
 # ── GET /api/admin/logs ────────────────────────────────────────────────────
@@ -238,12 +208,12 @@ def get_logs(
     skip:   int           = Query(0,  ge=0),
     limit:  int           = Query(50, ge=1, le=200),
     action: Optional[str] = Query(None),
-    user_id:Optional[int] = Query(None),
+    user_id:Optional[UUID] = Query(None),
     status: Optional[int] = Query(None),
     db:     DBSession     = Depends(get_db),
     _=Depends(require_admin),
 ):
-    query = db.query(ActivityLog)
+    query = db.query(ActivityLog).options(joinedload(ActivityLog.user))
     if action:   query = query.filter(ActivityLog.action == action)
     if user_id:  query = query.filter(ActivityLog.user_id == user_id)
     if status:   query = query.filter(ActivityLog.status == status)
@@ -268,6 +238,34 @@ def get_logs(
             }
             for l in logs
         ]
+    }
+
+
+# ── GET /api/admin/feedback ────────────────────────────────────────────────
+@router.get("/feedback")
+def get_feedback(
+    skip:  int       = Query(0,  ge=0),
+    limit: int       = Query(50, ge=1, le=200),
+    db:    DBSession = Depends(get_db),
+    _=Depends(require_admin),
+):
+    total, avg_rating = db.query(func.count(Feedback.id), func.avg(Feedback.rating)).one()
+    feedbacks = db.query(Feedback).options(joinedload(Feedback.user))\
+                  .order_by(Feedback.created_at.desc()).offset(skip).limit(limit).all()
+
+    return {
+        "total":      total,
+        "avg_rating": avg_rating,
+        "feedbacks": [
+            {
+                "id":         f.id,
+                "username":   f.user.username,
+                "message":    f.message,
+                "rating":     f.rating,
+                "created_at": f.created_at.isoformat(),
+            }
+            for f in feedbacks
+        ],
     }
 
 

@@ -1,55 +1,19 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field
 from datetime import datetime
 from typing import Optional
-from app.models.user import UserRole
-
-
-# ── Register ───────────────────────────────────────────────────────────────
-class RegisterRequest(BaseModel):
-    email:    EmailStr
-    username: str      = Field(..., min_length=3, max_length=30)
-    password: str      = Field(..., min_length=8)
-
-    @field_validator("username")
-    @classmethod
-    def username_alphanumeric(cls, v):
-        if not v.replace("_", "").replace("-", "").isalnum():
-            raise ValueError("Username can only contain letters, numbers, - and _")
-        return v.lower()
-
-
-# ── Login ──────────────────────────────────────────────────────────────────
-class LoginRequest(BaseModel):
-    username_or_email: str
-    password:          str
-
-
-# ── Token response (access token only — refresh in cookie) ────────────────
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type:   str = "bearer"
+from uuid import UUID
 
 
 # ── User response ──────────────────────────────────────────────────────────
 class UserResponse(BaseModel):
-    id:          int
-    email:       str
+    id:          UUID
     username:    str
-    role:        UserRole
-    is_active:   bool
+    role:        str
     avatar_url:  Optional[str]
     created_at:  datetime
-    last_login:  Optional[datetime]
 
     class Config:
         from_attributes = True
-
-
-# ── Auth response (token + user) ───────────────────────────────────────────
-class AuthResponse(BaseModel):
-    access_token: str
-    token_type:   str = "bearer"
-    user:         UserResponse
 
 
 # ── Feedback ───────────────────────────────────────────────────────────────
@@ -63,7 +27,6 @@ class FeedbackResponse(BaseModel):
     message:    str
     rating:     Optional[float]
     created_at: datetime
-    user:       UserResponse
 
     class Config:
         from_attributes = True

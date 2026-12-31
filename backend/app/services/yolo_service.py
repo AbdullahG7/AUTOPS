@@ -6,7 +6,6 @@ import torchvision.models as models
 import torchvision.transforms as transforms
 import numpy as np
 import warnings
-import base64
 import torch
 import cv2
 import os
@@ -508,7 +507,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
         "rejection_reason": None,
         "total_instances":  len(detections),
         "detections":       detections,
-        "annotated_image":  _encode_image(img),
+        "annotated_jpeg":   _encode_image(img),
         "overall_severity": overall_severity
     }
 
@@ -532,7 +531,8 @@ def run_batch_inference(images_data: list) -> dict:
         if img is None:
             rejected.append({
                 "filename": item["filename"],
-                "reason":   "Could not decode image"
+                "reason":   "Could not decode image",
+                "photo":    item["bytes"],
             })
             continue
 
@@ -564,6 +564,7 @@ def run_batch_inference(images_data: list) -> dict:
 
         for img_data in group["images"]:
             result = run_inference(img_data["bytes"], img_data["filename"])
+            result["photo"] = img_data["bytes"]
             group_results.append(result)
             group_detections.extend(result["detections"])
             total_instances += result["total_instances"]
@@ -593,10 +594,10 @@ def run_batch_inference(images_data: list) -> dict:
 # Helpers
 # ─────────────────────────────────────────────
 
-def _encode_image(img: np.ndarray) -> str:
-    """Encode image to base64 string."""
+def _encode_image(img: np.ndarray) -> bytes:
+    """Encode image as JPEG."""
     _, buffer = cv2.imencode(".jpg", img)
-    return base64.b64encode(buffer).decode("utf-8")
+    return buffer.tobytes()
 
 
 def _calculate_overall_severity(detections: list) -> dict:

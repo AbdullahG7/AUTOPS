@@ -1,42 +1,72 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse, Response
-from sqlalchemy.orm import Session as DBSession
-from sqlalchemy import func, case
-from pathlib import Path
+import base64
 from typing import List, Optional
-import os
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, case
+from sqlalchemy.orm import Session as DBSession
 
 from app.database import get_db
 from app.models.detection import Detection, Session
-from app.models.user import User, UserRole
-from app.services.auth_service import get_current_active_user
+from app.models.profile import Profile
+from app.services import storage_service as storage
+from app.services.auth_service import get_current_user
+from app.services.yolo_service import run_inference
 from app.schemas.detection import (
     SessionResponse, SessionListResponse,
     RenameRequest, DeleteImagesRequest,
 )
 
-UPLOADS_DIR = Path(os.getenv("UPLOADS_DIR", "uploads"))
-
 router = APIRouter(prefix="/api/sessions", tags=["Sessions"])
 
 
+# ── Dependencies ───────────────────────────────────────────────────────────
+def get_own_session(
+    session_id:   int,
+    db:           DBSession = Depends(get_db),
+    current_user: Profile   = Depends(get_current_user),
+) -> Session:
+    """The session in the URL. Users reach only their own sessions, admins reach all."""
+    session = db.query(Session).filter(Session.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not current_user.is_admin and session.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    return session
+
+
+def get_own_detection(
+    detection_id: int,
+    session:      Session   = Depends(get_own_session),
+    db:           DBSession = Depends(get_db),
+) -> Detection:
+    detection = db.query(Detection).filter(
+        Detection.id         == detection_id,
+        Detection.session_id == session.id,
+    ).first()
+    if not detection:
+        raise HTTPException(status_code=404, detail="Detection not found")
+    return detection
+
+
 # ── Helpers ────────────────────────────────────────────────────────────────
-def read_raw_image(image_path: str) -> bytes:
-    """Read raw image bytes from disk. Raises 404 if not found."""
-    path = Path(image_path)
-    if not path.exists():
-        raise HTTPException(status_code=404, detail=f"Raw image file not found: {image_path}")
-    return path.read_bytes()
+def update_session_total(db: DBSession, session: Session) -> None:
+    db.flush()   # the sum must see the changed rows
+    session.total_instances = db.query(func.coalesce(func.sum(Detection.total_instances), 0))\
+                                .filter(Detection.session_id == session.id).scalar()
 
 
-def save_raw_image(session_id: int, filename: str, image_bytes: bytes) -> str:
-    """Save raw image to uploads/{session_id}/{filename}, return path string."""
-    session_dir = UPLOADS_DIR / str(session_id)
-    session_dir.mkdir(parents=True, exist_ok=True)
-    safe_name = Path(filename).name
-    file_path = session_dir / safe_name
-    file_path.write_bytes(image_bytes)
-    return str(file_path)
+def delete_files(detections: List[tuple]) -> None:
+    """Delete the stored files of (photo_path, annotated_path) pairs."""
+    storage.delete(storage.PHOTOS,    [photo for photo, _ in detections])
+    storage.delete(storage.ANNOTATED, [annotated for _, annotated in detections if annotated])
+
+
+def session_summary(session: Session, image_count: int) -> SessionListResponse:
+    return SessionListResponse(
+        id=session.id, name=session.name, model_version=session.model_version,
+        total_instances=session.total_instances, overall_severity=session.overall_severity,
+        created_at=session.created_at, updated_at=session.updated_at, image_count=image_count,
+    )
 
 
 # ── GET /api/sessions/ ─────────────────────────────────────────────────────
@@ -48,11 +78,13 @@ def list_sessions(
     severity: Optional[str] = Query(None),
     sort:     Optional[str] = Query("date_desc"),
     db:       DBSession     = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: Profile   = Depends(get_current_user),
 ):
-    # Admins see all sessions, regular users see only their own
-    query = db.query(Session) if current_user.role == UserRole.admin else db.query(Session).filter(Session.user_id == current_user.id)
+    query = db.query(Session, func.count(Detection.id)).outerjoin(Detection).group_by(Session.id)
 
+    # Admins see all sessions, regular users see only their own
+    if not current_user.is_admin:
+        query = query.filter(Session.user_id == current_user.id)
     if search:
         query = query.filter(Session.name.ilike(f"%{search}%"))
     if severity:
@@ -77,166 +109,80 @@ def list_sessions(
     }
 
     query = query.order_by(SORT_MAP.get(sort, Session.created_at.desc()))
-    sessions = query.offset(skip).limit(limit).all()
-
-    result = []
-    for s in sessions:
-        image_count = db.query(func.count(Detection.id))\
-                        .filter(Detection.session_id == s.id).scalar()
-        result.append(SessionListResponse(
-            id=s.id, name=s.name, model_version=s.model_version,
-            total_instances=s.total_instances, overall_severity=s.overall_severity,
-            created_at=s.created_at, updated_at=s.updated_at, image_count=image_count,
-        ))
-    return result
+    return [session_summary(s, image_count) for s, image_count in query.offset(skip).limit(limit)]
 
 
 # ── GET /api/sessions/{id} ─────────────────────────────────────────────────
 @router.get("/{session_id}", response_model=SessionResponse)
-def get_session(session_id: int, db: DBSession = Depends(get_db), current_user: User = Depends(get_current_active_user)):
-    session = db.query(Session).filter(Session.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if current_user.role != UserRole.admin and session.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+def get_session(session: Session = Depends(get_own_session)):
+    """One session with its detections. Images come as short-lived signed URLs."""
+    detections = session.detections
+    photos     = storage.signed_urls(storage.PHOTOS,    [d.photo_path for d in detections])
+    annotated  = storage.signed_urls(storage.ANNOTATED, [d.annotated_path for d in detections if d.annotated_path])
+
+    for d in detections:
+        d.photo_url     = photos[d.photo_path]
+        d.annotated_url = annotated[d.annotated_path] if d.annotated_path else None
     return session
-
-
-# ── GET /api/sessions/{id}/images/{det_id}/raw ────────────────────────────
-@router.get("/{session_id}/images/{detection_id}/raw")
-def get_raw_image(session_id: int, detection_id: int, db: DBSession = Depends(get_db)):
-    """
-    Serve the raw (unannotated) image file from disk.
-    Returns image bytes with explicit CORS headers so react-easy-crop
-    can load it cross-origin via canvas without taint issues.
-    """
-    detection = db.query(Detection).filter(
-        Detection.id         == detection_id,
-        Detection.session_id == session_id,
-    ).first()
-
-    if not detection:
-        raise HTTPException(status_code=404, detail="Detection not found")
-
-    if not detection.image_path or not Path(detection.image_path).exists():
-        raise HTTPException(status_code=404, detail="Raw image file not found on disk")
-
-    image_bytes = Path(detection.image_path).read_bytes()
-
-    # Detect content type from extension
-    ext = Path(detection.image_filename).suffix.lower()
-    media_type = {
-        ".jpg":  "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".png":  "image/png",
-        ".webp": "image/webp",
-    }.get(ext, "image/jpeg")
-
-    return Response(
-        content    = image_bytes,
-        media_type = media_type,
-        headers    = {
-            "Access-Control-Allow-Origin":  "*",
-            "Access-Control-Allow-Methods": "GET",
-            "Cache-Control":                "no-cache",
-        },
-    )
 
 
 # ── PATCH /api/sessions/{id}/rename ───────────────────────────────────────
 @router.patch("/{session_id}/rename", response_model=SessionListResponse)
-def rename_session(session_id: int, body: RenameRequest, db: DBSession = Depends(get_db)):
-    session = db.query(Session).filter(Session.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
+def rename_session(body: RenameRequest, session: Session = Depends(get_own_session), db: DBSession = Depends(get_db)):
     name = body.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Session name cannot be empty")
 
     session.name = name
     db.commit()
-    db.refresh(session)
 
-    image_count = db.query(func.count(Detection.id))\
-                    .filter(Detection.session_id == session_id).scalar()
-
-    return SessionListResponse(
-        id=session.id, name=session.name, model_version=session.model_version,
-        total_instances=session.total_instances, overall_severity=session.overall_severity,
-        created_at=session.created_at, updated_at=session.updated_at, image_count=image_count,
-    )
+    image_count = db.query(func.count(Detection.id)).filter(Detection.session_id == session.id).scalar()
+    return session_summary(session, image_count)
 
 
 # ── DELETE /api/sessions/{id} ─────────────────────────────────────────────
 @router.delete("/{session_id}")
-def delete_session(session_id: int, db: DBSession = Depends(get_db)):
-    session = db.query(Session).filter(Session.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    # Delete image files from disk
-    session_dir = UPLOADS_DIR / str(session_id)
-    if session_dir.exists():
-        import shutil
-        shutil.rmtree(session_dir)
+def delete_session(session: Session = Depends(get_own_session), db: DBSession = Depends(get_db)):
+    session_id = session.id
+    files      = [(d.photo_path, d.annotated_path) for d in session.detections]
 
     db.delete(session)
     db.commit()
+    delete_files(files)
     return {"message": f"Session {session_id} deleted successfully"}
 
 
 # ── DELETE /api/sessions/{id}/images ─────────────────────────────────────
 @router.delete("/{session_id}/images")
 def delete_session_images(
-    session_id: int,
-    body:       DeleteImagesRequest,
-    db:         DBSession = Depends(get_db),
+    body:    DeleteImagesRequest,
+    session: Session   = Depends(get_own_session),
+    db:      DBSession = Depends(get_db),
 ):
-    session = db.query(Session).filter(Session.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
     if not body.detection_ids:
         raise HTTPException(status_code=400, detail="No detection IDs provided")
 
-    detections = db.query(Detection).filter(
-        Detection.id.in_(body.detection_ids),
-        Detection.session_id == session_id,
-    ).all()
-
-    if not detections:
+    selected = [d for d in session.detections if d.id in body.detection_ids]
+    if not selected:
         raise HTTPException(status_code=404, detail="No matching detections found")
 
-    for det in detections:
-        # Delete raw image file from disk
-        if det.image_path:
-            p = Path(det.image_path)
-            if p.exists():
-                p.unlink()
-        db.delete(det)
-
-    db.flush()
-
-    remaining = db.query(func.count(Detection.id))\
-                  .filter(Detection.session_id == session_id).scalar()
+    files     = [(d.photo_path, d.annotated_path) for d in selected]
+    remaining = len(session.detections) - len(selected)
 
     if remaining == 0:
-        session_dir = UPLOADS_DIR / str(session_id)
-        if session_dir.exists():
-            import shutil
-            shutil.rmtree(session_dir)
         db.delete(session)
         db.commit()
+        delete_files(files)
         return {"message": "All images deleted — session removed", "session_deleted": True}
 
-    new_total = db.query(func.sum(Detection.total_instances))\
-                  .filter(Detection.session_id == session_id).scalar() or 0
-    session.total_instances = new_total
+    for d in selected:
+        db.delete(d)
+    update_session_total(db, session)
     db.commit()
+    delete_files(files)
 
     return {
-        "message":          f"{len(detections)} image(s) deleted",
+        "message":          f"{len(selected)} image(s) deleted",
         "session_deleted":  False,
         "remaining_images": remaining,
     }
@@ -245,73 +191,43 @@ def delete_session_images(
 # ── PATCH /api/sessions/{id}/images/{det_id} ─────────────────────────────
 @router.patch("/{session_id}/images/{detection_id}")
 def update_detection_image(
-    session_id:   int,
-    detection_id: int,
-    body:         dict,
-    db:           DBSession = Depends(get_db),
+    body:      dict,
+    detection: Detection = Depends(get_own_detection),
+    db:        DBSession = Depends(get_db),
 ):
-    """
-    Overwrite raw image on disk with edited version (base64).
-    """
-    import base64
-
-    detection = db.query(Detection).filter(
-        Detection.id         == detection_id,
-        Detection.session_id == session_id,
-    ).first()
-
-    if not detection:
-        raise HTTPException(status_code=404, detail="Detection not found")
-
+    """Replace the photo with an edited version (base64 JPEG)."""
     image_data = body.get("image_data")
     if not image_data:
         raise HTTPException(status_code=400, detail="image_data is required")
 
-    # Write edited image to disk (overwrite)
-    image_bytes = base64.b64decode(image_data)
-    image_path  = save_raw_image(session_id, detection.image_filename, image_bytes)
-    detection.image_path = image_path
+    old_path = detection.photo_path
+    detection.photo_path = storage.upload_jpeg(storage.PHOTOS, detection.session_id, base64.b64decode(image_data))
     db.commit()
+    storage.delete(storage.PHOTOS, [old_path])
 
-    return {"message": "Image updated on disk successfully"}
+    return {"message": "Image updated successfully"}
 
 
 # ── POST /api/sessions/{id}/images/{det_id}/redetect ──────────────────────
 @router.post("/{session_id}/images/{detection_id}/redetect")
 def redetect_image(
-    session_id:   int,
-    detection_id: int,
-    db:           DBSession = Depends(get_db),
+    detection: Detection = Depends(get_own_detection),
+    session:   Session   = Depends(get_own_session),
+    db:        DBSession = Depends(get_db),
 ):
-    """Re-run YOLO on the raw image stored on disk."""
-    from app.services.yolo_service import run_inference
+    """Re-run YOLO on the stored photo."""
+    result = run_inference(storage.download(storage.PHOTOS, detection.photo_path), detection.image_filename)
 
-    detection = db.query(Detection).filter(
-        Detection.id         == detection_id,
-        Detection.session_id == session_id,
-    ).first()
-
-    if not detection:
-        raise HTTPException(status_code=404, detail="Detection not found")
-
-    # Read raw image from disk
-    image_bytes = read_raw_image(detection.image_path)
-
-    result = run_inference(image_bytes, detection.image_filename)
-
-    detection.results          = result.get("detections", [])
-    detection.annotated_image  = result.get("annotated_image")
-    detection.total_instances  = result.get("total_instances", 0)
-    detection.overall_severity = result.get("overall_severity", {}).get("label") if result.get("overall_severity") else None
-    detection.verified         = 1 if result.get("verified") else 0
-
-    session = db.query(Session).filter(Session.id == session_id).first()
-    if session:
-        new_total = db.query(func.sum(Detection.total_instances))\
-                      .filter(Detection.session_id == session_id).scalar() or 0
-        session.total_instances = new_total
-
+    old_path = detection.annotated_path
+    detection.annotated_path   = storage.upload_jpeg(storage.ANNOTATED, session.id, result["annotated_jpeg"])
+    detection.results          = result["detections"]
+    detection.total_instances  = result["total_instances"]
+    detection.overall_severity = result["overall_severity"]["label"]
+    detection.verified         = 1 if result["verified"] else 0
+    update_session_total(db, session)
     db.commit()
+    if old_path:
+        storage.delete(storage.ANNOTATED, [old_path])
 
     return {
         "message":          "Re-detection complete",
@@ -324,26 +240,15 @@ def redetect_image(
 # ── POST /api/sessions/{id}/images/{det_id}/copy ──────────────────────────
 @router.post("/{session_id}/images/{detection_id}/copy")
 def copy_detection_image(
-    session_id:   int,
-    detection_id: int,
-    body:         dict,
-    db:           DBSession = Depends(get_db),
+    body:     dict,
+    original: Detection = Depends(get_own_detection),
+    session:  Session   = Depends(get_own_session),
+    db:       DBSession = Depends(get_db),
 ):
     """
     Save edited image as NEW detection in same session.
-    Body: { "image_data": "<base64>", "copy_name": "My copy name" }
+    Body: { "image_data": "<base64 JPEG>", "copy_name": "My copy name" }
     """
-    import base64
-    from app.services.yolo_service import run_inference
-
-    original = db.query(Detection).filter(
-        Detection.id         == detection_id,
-        Detection.session_id == session_id,
-    ).first()
-
-    if not original:
-        raise HTTPException(status_code=404, detail="Original detection not found")
-
     image_data = body.get("image_data")
     copy_name  = body.get("copy_name", "").strip()
 
@@ -356,33 +261,24 @@ def copy_detection_image(
     if not any(copy_name.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png"]):
         copy_name += ".jpg"
 
-    # Write new image to disk
     image_bytes = base64.b64decode(image_data)
-    image_path  = save_raw_image(session_id, copy_name, image_bytes)
-
-    # Run YOLO on the copy
-    result = run_inference(image_bytes, copy_name)
+    result      = run_inference(image_bytes, copy_name)
 
     new_detection = Detection(
-        session_id       = session_id,
+        session_id       = session.id,
         image_filename   = copy_name,
-        image_path       = image_path,
-        annotated_image  = result.get("annotated_image"),
-        results          = result.get("detections", []),
-        total_instances  = result.get("total_instances", 0),
+        photo_path       = storage.upload_jpeg(storage.PHOTOS,    session.id, image_bytes),
+        annotated_path   = storage.upload_jpeg(storage.ANNOTATED, session.id, result["annotated_jpeg"]),
+        results          = result["detections"],
+        total_instances  = result["total_instances"],
         model_version    = original.model_version,
-        verified         = 1 if result.get("verified") else 0,
-        vehicle_type     = result.get("vehicle_type"),
-        overall_severity = result.get("overall_severity", {}).get("label") if result.get("overall_severity") else None,
+        verified         = 1 if result["verified"] else 0,
+        vehicle_type     = result["vehicle_type"],
+        overall_severity = result["overall_severity"]["label"],
     )
     db.add(new_detection)
-
-    session = db.query(Session).filter(Session.id == session_id).first()
-    if session:
-        session.total_instances = (session.total_instances or 0) + new_detection.total_instances
-
+    update_session_total(db, session)
     db.commit()
-    db.refresh(new_detection)
 
     return {
         "message":          "Copy created and re-detected successfully",

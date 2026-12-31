@@ -22,7 +22,7 @@ class DetectionResult(BaseModel):
     rejection_reason: Optional[str]
     total_instances:  int
     detections:       List[DetectionBox]
-    annotated_image:  str
+    annotated_url:    str
     overall_severity: Optional[dict]
 
 
@@ -68,8 +68,8 @@ class DetectionResponse(BaseModel):
     id:               int
     session_id:       int
     image_filename:   str
-    image_path:       str
-    annotated_image:  Optional[str]
+    photo_url:        str
+    annotated_url:    Optional[str]
     results:          List[dict]
     total_instances:  int
     model_version:    str

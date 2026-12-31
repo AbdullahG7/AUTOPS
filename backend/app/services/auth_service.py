@@ -1,65 +1,46 @@
 """
 auth_service.py
 ---------------
-JWT + password hashing utilities.
-
-Install: pip install python-jose[cryptography] passlib[bcrypt]
+Checks Supabase access tokens and loads the user's profile.
+Sign-up, login and password reset happen between the frontend and Supabase Auth.
 """
 
-from datetime import datetime, timedelta, timezone
-from typing import Optional
-from jose import JWTError, jwt
-from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy.orm import Session as DBSession
-from dotenv import load_dotenv
 import os
+from typing import Optional
+
+import jwt
+from dotenv import load_dotenv
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session as DBSession
 
 from app.database import get_db
-from app.models.user import User, UserRole
+from app.models.profile import Profile
 
 load_dotenv()
 
-# ── Config ─────────────────────────────────────────────────────────────────
-SECRET_KEY            = os.getenv("SECRET_KEY",            "CHANGE_ME_IN_PRODUCTION")
-REFRESH_SECRET_KEY    = os.getenv("REFRESH_SECRET_KEY",    "CHANGE_ME_REFRESH_IN_PRODUCTION")
-ALGORITHM             = "HS256"
-ACCESS_TOKEN_EXPIRE   = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES",  "15"))   # 15 min
-REFRESH_TOKEN_EXPIRE  = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS",    "7"))    # 7 days
-REFRESH_COOKIE_NAME   = "autops_refresh"
+ISSUER = f"{os.environ['SUPABASE_URL']}/auth/v1"
 
-# ── Password hashing ───────────────────────────────────────────────────────
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=12)
+# Public signing keys of the project. An unknown key id triggers a new download.
+_jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", lifespan=24 * 3600)
 
-def hash_password(password: str) -> str:
-    # bcrypt max is 72 bytes
-    return pwd_context.hash(password[:72])
-
-def verify_password(plain: str, hashed: str) -> bool:
-    return pwd_context.verify(plain[:72], hashed)
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
-# ── JWT helpers ────────────────────────────────────────────────────────────
-def create_access_token(user_id: int, role: str) -> str:
-    expire  = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE)
-    payload = {"sub": str(user_id), "role": role, "exp": expire, "type": "access"}
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-
-
-def create_refresh_token(user_id: int) -> str:
-    expire  = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE)
-    payload = {"sub": str(user_id), "exp": expire, "type": "refresh"}
-    return jwt.encode(payload, REFRESH_SECRET_KEY, algorithm=ALGORITHM)
-
-
-def decode_access_token(token: str) -> dict:
+def verify_access_token(token: str) -> dict:
+    """Return the token's claims, or raise 401."""
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        if payload.get("type") != "access":
-            raise JWTError("Wrong token type")
-        return payload
-    except JWTError:
+        key = _jwks.get_signing_key_from_jwt(token)
+        return jwt.decode(
+            token, key,
+            algorithms = ["ES256"],
+            audience   = "authenticated",
+            issuer     = ISSUER,
+            options    = {"require": ["exp", "sub"]},
+        )
+    except jwt.PyJWKClientConnectionError:
+        raise   # Supabase is unreachable: the token may be fine
+    except (jwt.InvalidTokenError, jwt.PyJWKClientError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired access token",
@@ -67,50 +48,12 @@ def decode_access_token(token: str) -> dict:
         )
 
 
-def decode_refresh_token(token: str) -> dict:
-    try:
-        payload = jwt.decode(token, REFRESH_SECRET_KEY, algorithms=[ALGORITHM])
-        if payload.get("type") != "refresh":
-            raise JWTError("Wrong token type")
-        return payload
-    except JWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh token",
-        )
-
-
-# ── Refresh cookie helpers ─────────────────────────────────────────────────
-def set_refresh_cookie(response, token: str):
-    response.set_cookie(
-        key      = REFRESH_COOKIE_NAME,
-        value    = token,
-        httponly = True,          # JS cannot read this
-        secure   = False,         # set True in production (HTTPS)
-        samesite = "lax",         # lax works for localhost dev (strict blocks cross-port)
-        max_age  = REFRESH_TOKEN_EXPIRE * 24 * 60 * 60,  # seconds
-        path     = "/api/auth",   # only sent to auth endpoints
-    )
-
-
-def clear_refresh_cookie(response):
-    response.delete_cookie(
-        key      = REFRESH_COOKIE_NAME,
-        path     = "/api/auth",
-        httponly = True,
-        samesite = "lax",
-    )
-
-
 # ── FastAPI dependencies ───────────────────────────────────────────────────
-bearer_scheme = HTTPBearer(auto_error=False)
-
-
 def get_current_user(
+    request:     Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-    db: DBSession = Depends(get_db),
-) -> User:
-    """Dependency — extracts and validates access token from Authorization header."""
+    db:          DBSession = Depends(get_db),
+) -> Profile:
     if not credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -118,28 +61,16 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    payload = decode_access_token(credentials.credentials)
-    user_id = int(payload["sub"])
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    claims  = verify_access_token(credentials.credentials)
+    profile = db.query(Profile).filter(Profile.id == claims["sub"]).first()
+    if not profile:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-    if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
 
-    return user
-
-
-def get_current_active_user(user: User = Depends(get_current_user)) -> User:
-    """Same as get_current_user — alias for clarity."""
-    return user
+    request.state.user_id = profile.id   # read by the activity log
+    return profile
 
 
-def require_admin(user: User = Depends(get_current_user)) -> User:
-    """Dependency — only allows admin role."""
-    if user.role != UserRole.admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin access required",
-        )
+def require_admin(user: Profile = Depends(get_current_user)) -> Profile:
+    if not user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return user

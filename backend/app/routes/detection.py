@@ -2,21 +2,20 @@ from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, Query
 from sqlalchemy.orm import Session as DBSession
 from typing import List
 from dotenv import load_dotenv
-from pathlib import Path
 import os
 
 from app.database import get_db
-from app.models.user import User
-from app.services.auth_service import get_current_active_user
+from app.models.profile import Profile
+from app.services.auth_service import get_current_user
 from app.models.detection import Detection, Session
 from app.schemas.detection import BatchDetectionResponse
+from app.services import storage_service as storage
 from app.services.yolo_service import run_batch_inference, get_active_version
 
 load_dotenv()
 
 ALLOWED_EXTENSIONS = os.getenv("ALLOWED_EXTENSIONS", "jpg,jpeg,png").split(",")
 MAX_FILE_SIZE_MB   = int(os.getenv("MAX_FILE_SIZE_MB", 10))
-UPLOADS_DIR        = Path(os.getenv("UPLOADS_DIR", "uploads"))
 
 router = APIRouter(prefix="/api/detect", tags=["Detection"])
 
@@ -30,28 +29,12 @@ def validate_file(file: UploadFile):
         )
 
 
-def save_raw_image(session_id: int, filename: str, image_bytes: bytes) -> str:
-    """
-    Save raw image bytes to uploads/{session_id}/{filename}.
-    Returns the relative path string.
-    """
-    session_dir = UPLOADS_DIR / str(session_id)
-    session_dir.mkdir(parents=True, exist_ok=True)
-
-    # Sanitize filename — remove path separators
-    safe_name = Path(filename).name
-    file_path = session_dir / safe_name
-    file_path.write_bytes(image_bytes)
-
-    return str(file_path)
-
-
 @router.post("/", response_model=BatchDetectionResponse)
-async def detect_damage(
+def detect_damage(
     files:        List[UploadFile] = File(..., media_type="image/*"),
     session_name: str              = Query(..., description="Name for this detection session"),
     db:           DBSession        = Depends(get_db),
-    current_user: User             = Depends(get_current_active_user),
+    current_user: Profile          = Depends(get_current_user),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded")
@@ -64,7 +47,7 @@ async def detect_damage(
     images_data = []
     for file in files:
         validate_file(file)
-        image_bytes = await file.read()
+        image_bytes = file.file.read()
         size_mb = len(image_bytes) / (1024 * 1024)
         if size_mb > MAX_FILE_SIZE_MB:
             raise HTTPException(status_code=400, detail=f"{file.filename} exceeds {MAX_FILE_SIZE_MB}MB limit")
@@ -93,52 +76,44 @@ async def detect_damage(
     db.add(session)
     db.flush()  # get session.id
 
-    img_bytes_map = {d["filename"]: d["bytes"] for d in images_data}
-
     # ── Save verified detections ───────────────────────────────────────────
-    for group in batch_result["car_groups"]:
-        for img_result in group["images"]:
-            raw_bytes  = img_bytes_map.get(img_result["filename"], b"")
-            # Write raw image to disk
-            image_path = save_raw_image(session.id, img_result["filename"], raw_bytes) if raw_bytes else ""
-
-            detection = Detection(
-                session_id       = session.id,
-                image_filename   = img_result["filename"],
-                image_path       = image_path,
-                annotated_image  = img_result.get("annotated_image"),
-                results          = img_result["detections"],
-                total_instances  = img_result["total_instances"],
-                model_version    = get_active_version(),
-                verified         = 1 if img_result["verified"] else 0,
-                vehicle_type     = img_result.get("vehicle_type"),
-                overall_severity = img_result.get("overall_severity", {}).get("label"),
-            )
-            db.add(detection)
+    images = [img_result for group in batch_result["car_groups"] for img_result in group["images"]]
+    for img_result in images:
+        img_result["annotated_path"] = storage.upload_jpeg(storage.ANNOTATED, session.id, img_result["annotated_jpeg"])
+        db.add(Detection(
+            session_id       = session.id,
+            image_filename   = img_result["filename"],
+            photo_path       = storage.upload_photo(session.id, img_result["filename"], img_result["photo"]),
+            annotated_path   = img_result["annotated_path"],
+            results          = img_result["detections"],
+            total_instances  = img_result["total_instances"],
+            model_version    = get_active_version(),
+            verified         = 1 if img_result["verified"] else 0,
+            vehicle_type     = img_result.get("vehicle_type"),
+            overall_severity = img_result.get("overall_severity", {}).get("label"),
+        ))
 
     # ── Save rejected images ───────────────────────────────────────────────
     for rejected in batch_result["rejected_images"]:
-        raw_bytes  = img_bytes_map.get(rejected["filename"], b"")
-        image_path = save_raw_image(session.id, rejected["filename"], raw_bytes) if raw_bytes else ""
-
-        detection = Detection(
+        db.add(Detection(
             session_id       = session.id,
             image_filename   = rejected["filename"],
-            image_path       = image_path,
-            annotated_image  = None,
+            photo_path       = storage.upload_photo(session.id, rejected["filename"], rejected["photo"]),
+            annotated_path   = None,
             results          = [],
             total_instances  = 0,
             model_version    = get_active_version(),
             verified         = 0,
             vehicle_type     = None,
             overall_severity = "Rejected",
-        )
-        db.add(detection)
+        ))
 
-    db.commit()
-    db.refresh(session)
+    urls = storage.signed_urls(storage.ANNOTATED, [img_result["annotated_path"] for img_result in images])
+    for img_result in images:
+        img_result["annotated_url"] = urls[img_result["annotated_path"]]
 
     batch_result["session_id"]   = session.id
     batch_result["session_name"] = session.name
+    db.commit()
 
     return batch_result
