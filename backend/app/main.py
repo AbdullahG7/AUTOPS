@@ -4,7 +4,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 import os
 
-from app.database import engine, Base, SessionLocal
+from app.database import SessionLocal
 from app.routes.detection import router as detection_router
 from app.routes.sessions  import router as sessions_router
 from app.routes.auth      import router as auth_router, ensure_admin_exists
@@ -16,9 +16,6 @@ load_dotenv()
 
 UPLOADS_DIR = Path(os.getenv("UPLOADS_DIR", "uploads"))
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-
-# ── Create all tables ──────────────────────────────────────────────────────
-Base.metadata.create_all(bind=engine)
 
 # ── App ────────────────────────────────────────────────────────────────────
 app = FastAPI(
