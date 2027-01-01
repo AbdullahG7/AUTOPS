@@ -24,6 +24,8 @@ export default function LineChart({ x, series, xLabel, formatX, marker }) {
   const toY   = (value) => PAD.top + plotH * (1 - value);
   const point = index === null ? null : Math.min(index, last);
 
+  const markerRight = marker && toX(marker.x) > width / 2;   // then its label is on the left side
+
   const follow = (e) => {
     const share = (e.clientX - box.current.getBoundingClientRect().left - PAD.left) / plotW;
     setIndex(Math.round(Math.min(Math.max(share, 0), 1) * last));
@@ -61,7 +63,7 @@ export default function LineChart({ x, series, xLabel, formatX, marker }) {
           {marker && (
             <g>
               <line x1={toX(marker.x)} x2={toX(marker.x)} y1={PAD.top} y2={PAD.top + plotH} stroke="var(--text-secondary)" strokeWidth="1.5" strokeDasharray="6 4" />
-              <text x={toX(marker.x) + 6} y={PAD.top + plotH - 6}>{marker.label}</text>
+              <text x={toX(marker.x) + (markerRight ? -6 : 6)} y={PAD.top + plotH - 6} textAnchor={markerRight ? "end" : "start"}>{marker.label}</text>
             </g>
           )}
           {series.map((s) => <path key={s.name} d={path(s.values)} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}

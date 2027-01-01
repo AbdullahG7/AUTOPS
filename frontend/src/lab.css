@@ -70,3 +70,6 @@
 .photo-view .check { flex-direction: row; align-items: center; gap: 0.4rem; }
 .photo-view-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; font-size: 0.82rem; line-height: 1.7; margin-bottom: 0.6rem; }
 .photo-view-lists ul { list-style: none; }
+
+/* Model page */
+.model-notes { width: 100%; resize: vertical; line-height: 1.5; }

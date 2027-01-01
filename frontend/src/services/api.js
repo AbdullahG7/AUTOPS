@@ -102,6 +102,21 @@ export async function getErrorPhoto(runId, imageId) {
   return data;
 }
 
+export async function getModels() {
+  const { data } = await api.get("/api/lab/models");
+  return data;
+}
+
+export async function getModel(name) {
+  const { data } = await api.get(`/api/lab/models/${name}`);
+  return data;
+}
+
+export async function saveModelNotes(name, notes) {
+  const { data } = await api.put(`/api/lab/models/${name}/notes`, { notes });
+  return data;
+}
+
 export async function compareRuns(runIds, className, maxFp) {
   const params = new URLSearchParams({ class_name: className, max_fp: maxFp });
   runIds.forEach((id) => params.append("run_ids", id));
