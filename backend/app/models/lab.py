@@ -56,3 +56,12 @@ class EvalRun(Base):
     finished_at         = Column(DateTime(timezone=True), nullable=True)
 
     test_set = relationship("TestSet")
+
+
+class ModelNotes(Base):
+    """My notes about one model version."""
+    __tablename__ = "model_notes"
+
+    model_version = Column(String, primary_key=True)
+    notes         = Column(String, nullable=False)
+    updated_at    = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
