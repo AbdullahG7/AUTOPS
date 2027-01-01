@@ -5,10 +5,13 @@ Test sets and evaluation runs. Admin only.
 
 GET  /api/lab/test-sets   — all test sets
 POST /api/lab/test-sets   — register a labelled folder on this computer
+PATCH  /api/lab/test-sets/{id} — rename a test set, or change its split while it has no runs
+DELETE /api/lab/test-sets/{id} — delete a test set without runs (the original photos stay)
 GET  /api/lab/options     — downloaded models and default settings
 GET  /api/lab/runs        — all runs, newest first
 POST /api/lab/runs        — start a run (they execute one at a time)
 GET  /api/lab/runs/{id}   — one run with its metrics
+DELETE /api/lab/runs/{id} — delete a finished or failed run that nothing else uses
 GET  /api/lab/runs/{id}/errors             — the errors of a run as picture tiles, page by page
 GET  /api/lab/runs/{id}/photos/{image_id}  — one full photo with all labels and boxes
 GET  /api/lab/compare     — 2 to 4 runs at the same number of false positives
@@ -24,10 +27,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session as DBSession, joinedload
 
 from app.database import get_db
-from app.models.lab import EvalRun, ModelNotes, TestSet
+from app.models.lab import EvalRun, ModelNotes, ModelSettings, TestSet
 from app.schemas.lab import (
     ComparedRun, ErrorPage, ErrorPhoto, LabOptions, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
-    RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse,
+    RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse, TestSetUpdate,
 )
 from app.services import error_service, eval_service, metrics_service, model_service, test_set_service
 from app.services.auth_service import require_admin
@@ -53,6 +56,45 @@ def register_test_set(body: TestSetRequest, db: DBSession = Depends(get_db)):
         return test_set_service.register_test_set(db, **body.model_dump())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+def _test_set(test_set_id: int, db: DBSession) -> TestSet:
+    test_set = db.get(TestSet, test_set_id)
+    if test_set is None:
+        raise HTTPException(status_code=404, detail="Test set not found")
+    return test_set
+
+
+def _run_names(ids) -> str:
+    return ", ".join(f"#{i}" for i in sorted(ids))
+
+
+@router.patch("/test-sets/{test_set_id}", response_model=TestSetResponse)
+def update_test_set(test_set_id: int, body: TestSetUpdate, db: DBSession = Depends(get_db)):
+    test_set = _test_set(test_set_id, db)
+    if body.name is not None and body.name != test_set.name:
+        if db.query(TestSet.id).filter(TestSet.name == body.name).first():
+            raise HTTPException(status_code=409, detail=f"There is already a test set named '{body.name}'")
+        test_set.name = body.name
+    if body.split is not None and body.split != test_set.split:
+        runs = [i for (i,) in db.query(EvalRun.id).filter(EvalRun.test_set_id == test_set_id)]
+        if runs:
+            # Its runs were computed for the old split (val runs tune thresholds, test runs must not).
+            raise HTTPException(status_code=409, detail=f"Runs {_run_names(runs)} use this test set, so its split can't change")
+        test_set.split = body.split
+    db.commit()
+    return test_set
+
+
+@router.delete("/test-sets/{test_set_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_test_set(test_set_id: int, db: DBSession = Depends(get_db)):
+    test_set = _test_set(test_set_id, db)
+    runs = [i for (i,) in db.query(EvalRun.id).filter(EvalRun.test_set_id == test_set_id)]
+    if runs:
+        raise HTTPException(status_code=409, detail=f"Delete its runs first: {_run_names(runs)}")
+    db.delete(test_set)   # its image rows go with it
+    db.commit()
+    test_set_service.delete_files(test_set_id)
 
 
 # ── Runs ───────────────────────────────────────────────────────────────────
@@ -106,6 +148,24 @@ def get_run(run_id: int, db: DBSession = Depends(get_db)):
             "test_set_sha256", "predictions_path", "predictions_sha256", "started_at",
         )},
     }
+
+
+@router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_run(run_id: int, db: DBSession = Depends(get_db)):
+    run = db.get(EvalRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if run.status in ("queued", "running"):
+        raise HTTPException(status_code=409, detail="A run can't be deleted while it is queued or running")
+    in_app = [v for (v,) in db.query(ModelSettings.model_version).filter(ModelSettings.source_run_id == run_id)]
+    if in_app:
+        raise HTTPException(status_code=409, detail=f"The app uses the settings of this run for {', '.join(in_app)}. Change those first")
+    users = [i for (i,) in db.query(EvalRun.id).filter(EvalRun.settings_from_run_id == run_id)]
+    if users:
+        raise HTTPException(status_code=409, detail=f"Runs {_run_names(users)} use the settings of this run. Delete them first")
+    db.delete(run)
+    db.commit()
+    eval_service.delete_files(run_id)
 
 
 # ── Errors ─────────────────────────────────────────────────────────────────

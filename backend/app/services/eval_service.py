@@ -52,6 +52,15 @@ def start_run(db: DBSession, test_set: TestSet, model_version: str, settings: di
     return run
 
 
+def delete_files(run_id: int) -> None:
+    """The folder of a deleted run. A run that failed before the model ran has no folder."""
+    folder = test_sets.LAB_DIR / "runs" / str(run_id)
+    if folder.exists():
+        shutil.rmtree(folder)
+    matched_boxes.cache_clear()
+    run_errors.cache_clear()
+
+
 def progress(run_id: int) -> dict | None:
     return _progress.get(run_id)
 

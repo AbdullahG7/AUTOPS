@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getLabOptions, getModels, getRuns, getTestSets, registerTestSet, startRun } from "../services/api";
+import {
+  deleteRun, deleteTestSet, getLabOptions, getModels, getRuns, getTestSets, registerTestSet, startRun, updateTestSet,
+} from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
 import { errorText, percent, runName, shortVersion, testSetName } from "../labFormat";
 import "../lab.css";
@@ -34,12 +36,18 @@ export default function Lab() {
       {error && <p role="alert" className="lab-error">{error}</p>}
       {lab && (
         <>
-          <RunList runs={lab.runs} testSets={lab.testSets} selected={selected} onSelect={setSelected} />
+          <RunList runs={lab.runs} testSets={lab.testSets} selected={selected} onSelect={setSelected}
+            onDeleted={(id) => {
+              setLab((now) => ({ ...now, runs: now.runs.filter((run) => run.id !== id) }));
+              setSelected((now) => now.filter((s) => s !== id));
+            }} />
           <Models models={lab.models} />
           <NewRun testSets={lab.testSets} options={lab.options}
             onStarted={(run) => setLab((now) => ({ ...now, runs: [run, ...now.runs] }))} />
           <TestSets testSets={lab.testSets}
-            onRegistered={(testSet) => setLab((now) => ({ ...now, testSets: [...now.testSets, testSet] }))} />
+            onRegistered={(testSet) => setLab((now) => ({ ...now, testSets: [...now.testSets, testSet] }))}
+            onChanged={(testSet) => setLab((now) => ({ ...now, testSets: now.testSets.map((t) => t.id === testSet.id ? testSet : t) }))}
+            onDeleted={(id) => setLab((now) => ({ ...now, testSets: now.testSets.filter((t) => t.id !== id) }))} />
         </>
       )}
     </main>
@@ -48,12 +56,24 @@ export default function Lab() {
 
 // ── Runs ───────────────────────────────────────────────────────────────────
 
-function RunList({ runs, testSets, selected, onSelect }) {
+function RunList({ runs, testSets, selected, onSelect, onDeleted }) {
+  const [error, setError] = useState("");
   const names     = Object.fromEntries(testSets.map((t) => [t.id, `${testSetName(t)} (${t.split})`]));
   const testSetId = runs.find((run) => run.id === selected[0])?.test_set_id;   // only runs on one test set can be compared
   const canSelect = (run) => selected.includes(run.id) ||
     (run.status === "done" && selected.length < MAX_COMPARED && (!selected.length || run.test_set_id === testSetId));
   const toggle    = (id) => onSelect(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
+
+  const remove = async (run) => {
+    if (!window.confirm(`Delete run ${runName(run)}? Its metrics and raw predictions are deleted. This cannot be undone.`)) return;
+    setError("");
+    try {
+      await deleteRun(run.id);
+      onDeleted(run.id);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
 
   return (
     <section className="lab-card">
@@ -63,7 +83,7 @@ function RunList({ runs, testSets, selected, onSelect }) {
           <div className="lab-scroll">
             <table className="lab-table">
               <thead>
-                <tr><th></th><th className="text">Run</th><th className="text">Test set</th><th>Box AP</th><th>Mask AP</th><th className="text">Status</th><th className="text">Started</th></tr>
+                <tr><th></th><th className="text">Run</th><th className="text">Test set</th><th>Box AP</th><th>Mask AP</th><th className="text">Status</th><th className="text">Started</th><th></th></tr>
               </thead>
               <tbody>
                 {runs.map((run) => (
@@ -76,11 +96,14 @@ function RunList({ runs, testSets, selected, onSelect }) {
                     <td>{percent(run.mask_ap)}</td>
                     <td className="text">{run.progress ? `${run.progress.step} ${Math.round(100 * run.progress.fraction)}%` : run.status}</td>
                     <td className="text">{new Date(run.created_at).toLocaleString()}</td>
+                    <td><button className="lab-button quiet danger" disabled={run.status === "queued" || run.status === "running"}
+                      onClick={() => remove(run)}>Delete</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {error && <p role="alert" className="lab-error" style={{ marginTop: "0.5rem" }}>{error}</p>}
           <p className="lab-note" style={{ margin: "0.8rem 0" }}>
             Tick 2 to {MAX_COMPARED} finished runs on the same test set. The first one you tick is the reference.
           </p>
@@ -200,8 +223,9 @@ function NewRun({ testSets, options, onStarted }) {
 
 const EMPTY_TEST_SET = { name: "", split: "test", images_dir: "", labels_path: "" };
 
-function TestSets({ testSets, onRegistered }) {
-  const [form,    setForm]    = useState(EMPTY_TEST_SET);
+function TestSets({ testSets, onRegistered, onChanged, onDeleted }) {
+  const [form,      setForm]      = useState(EMPTY_TEST_SET);
+  const [listError, setListError] = useState("");
   const [sending, setSending] = useState(false);
   const [error,   setError]   = useState("");
 
@@ -230,19 +254,17 @@ function TestSets({ testSets, onRegistered }) {
         <div className="lab-scroll">
           <table className="lab-table">
             <thead>
-              <tr><th className="text">Name</th><th className="text">Split</th><th>Photos</th><th>Objects</th>{Object.keys(CLASS_LABELS).map((c) => <th key={c}>{CLASS_LABELS[c]}</th>)}</tr>
+              <tr><th className="text">Name</th><th className="text">Split</th><th>Photos</th><th>Objects</th>{Object.keys(CLASS_LABELS).map((c) => <th key={c}>{CLASS_LABELS[c]}</th>)}<th></th></tr>
             </thead>
             <tbody>
               {testSets.map((t) => (
-                <tr key={t.id}>
-                  <td className="text" title={t.images_dir}>{testSetName(t)}</td><td className="text">{t.split}</td><td>{t.image_count}</td><td>{t.instance_count}</td>
-                  {Object.keys(CLASS_LABELS).map((c) => <td key={c}>{t.class_counts[c]}</td>)}
-                </tr>
+                <TestSetRow key={t.id} testSet={t} onChanged={onChanged} onDeleted={onDeleted} onError={setListError} />
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {listError && <p role="alert" className="lab-error" style={{ marginTop: "0.5rem" }}>{listError}</p>}
       <details open={testSets.length === 0}>
         <summary>Register a test set</summary>
         <p className="lab-note" style={{ marginBottom: "0.6rem" }}>
@@ -261,5 +283,63 @@ function TestSets({ testSets, onRegistered }) {
         </form>
       </details>
     </section>
+  );
+}
+
+function TestSetRow({ testSet: t, onChanged, onDeleted, onError }) {
+  const [draft, setDraft] = useState(null);   // { name, split } while editing
+
+  const save = async () => {
+    const changes = Object.fromEntries(Object.entries({ ...draft, name: draft.name.trim() }).filter(([key, value]) => value !== t[key]));
+    onError("");
+    try {
+      if (Object.keys(changes).length) onChanged(await updateTestSet(t.id, changes));
+      setDraft(null);
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm(`Delete test set "${t.name}"? The lab's copy of its labels and links is deleted. Your original photos and label file stay. This cannot be undone.`)) return;
+    onError("");
+    try {
+      await deleteTestSet(t.id);
+      onDeleted(t.id);
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+
+  return (
+    <tr>
+      {draft ? (
+        <>
+          <td className="text"><input className="lab-input" aria-label="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></td>
+          <td className="text">
+            <select className="lab-input" aria-label="Split" value={draft.split} onChange={(e) => setDraft({ ...draft, split: e.target.value })}>
+              <option>test</option><option>val</option>
+            </select>
+          </td>
+        </>
+      ) : (
+        <><td className="text" title={t.images_dir}>{testSetName(t)}</td><td className="text">{t.split}</td></>
+      )}
+      <td>{t.image_count}</td><td>{t.instance_count}</td>
+      {Object.keys(CLASS_LABELS).map((c) => <td key={c}>{t.class_counts[c]}</td>)}
+      <td className="lab-actions">
+        {draft ? (
+          <>
+            <button className="lab-button quiet" disabled={!draft.name.trim()} onClick={save}>Save</button>
+            <button className="lab-button quiet" onClick={() => setDraft(null)}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <button className="lab-button quiet" onClick={() => setDraft({ name: t.name, split: t.split })}>Edit</button>
+            <button className="lab-button quiet danger" onClick={remove}>Delete</button>
+          </>
+        )}
+      </td>
+    </tr>
   );
 }

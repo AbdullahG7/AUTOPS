@@ -13,6 +13,7 @@ Files of a test set, in LAB_DIR/test_sets/{id}/:
 import hashlib
 import json
 import os
+import shutil
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -73,6 +74,11 @@ def register_test_set(db: DBSession, name: str, split: str, images_dir: str, lab
     _write_files(test_set_dir(test_set.id), folder, photos, truth)
     db.commit()
     return test_set
+
+
+def delete_files(test_set_id: int) -> None:
+    """The folder of a deleted test set. It holds hard links, so the original photos stay."""
+    shutil.rmtree(test_set_dir(test_set_id))
 
 
 def test_set_dir(test_set_id: int) -> Path:

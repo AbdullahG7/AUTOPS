@@ -16,6 +16,18 @@ class TestSetRequest(BaseModel):
     labels_path: str = Field(min_length=1)
 
 
+class TestSetUpdate(BaseModel):
+    """Rename a test set or change its split. Give at least one of them."""
+    name:  Optional[str] = Field(None, min_length=1)
+    split: Optional[Literal["val", "test"]] = None
+
+    @model_validator(mode="after")
+    def something_to_change(self):
+        if self.name is None and self.split is None:
+            raise ValueError("Give a new name or a new split")
+        return self
+
+
 class TestSetResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

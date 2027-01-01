@@ -72,6 +72,15 @@ export async function registerTestSet(testSet) {
   return data;
 }
 
+export async function updateTestSet(testSetId, changes) {
+  const { data } = await api.patch(`/api/lab/test-sets/${testSetId}`, changes);
+  return data;
+}
+
+export async function deleteTestSet(testSetId) {
+  await api.delete(`/api/lab/test-sets/${testSetId}`);
+}
+
 export async function getLabOptions() {
   const { data } = await api.get("/api/lab/options");
   return data;
@@ -85,6 +94,10 @@ export async function getRuns() {
 export async function startRun(run) {
   const { data } = await api.post("/api/lab/runs", run);
   return data;
+}
+
+export async function deleteRun(runId) {
+  await api.delete(`/api/lab/runs/${runId}`);
 }
 
 export async function getRun(runId) {

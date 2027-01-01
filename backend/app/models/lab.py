@@ -49,6 +49,7 @@ class EvalRun(Base):
     ultralytics_version = Column(String, nullable=True)
     git_commit          = Column(String, nullable=True)
     test_set_sha256     = Column(String, nullable=False)
+    settings_from_run_id = Column(BigInteger, ForeignKey("eval_runs.id"), nullable=True)   # None: the settings were typed in the form
     predictions_path    = Column(String, nullable=True)
     predictions_sha256  = Column(String, nullable=True)
     metrics             = Column(JSONB(none_as_null=True), nullable=True)
@@ -57,6 +58,17 @@ class EvalRun(Base):
     finished_at         = Column(DateTime(timezone=True), nullable=True)
 
     test_set = relationship("TestSet")
+
+
+class ModelSettings(Base):
+    """The thresholds and cascade bands the app uses for one model, tuned in a lab run."""
+    __tablename__ = "model_settings"
+
+    model_version    = Column(String, primary_key=True)
+    class_thresholds = Column(JSONB,  nullable=False)
+    cascade_bands    = Column(JSONB(none_as_null=True), nullable=True)   # None: this model runs without the cascade
+    source_run_id    = Column(BigInteger, ForeignKey("eval_runs.id"), nullable=False)
+    updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class ModelNotes(Base):

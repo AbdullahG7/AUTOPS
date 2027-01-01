@@ -25,6 +25,9 @@
 .lab-input { background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.6rem; font: inherit; font-size: 0.85rem; min-width: 0; }
 .lab-button { background: var(--accent-hover); color: #fff; border: none; border-radius: 8px; padding: 0.5rem 1rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
 .lab-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.lab-button.quiet { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); padding: 0.25rem 0.6rem; font-weight: 500; }
+.lab-button.quiet.danger { color: var(--danger); }
+.lab-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
 .lab-page summary { cursor: pointer; font-size: 0.85rem; color: var(--text-secondary); margin: 0.6rem 0; }
 
 .lab-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; font-size: 0.8rem; }
