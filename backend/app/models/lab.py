@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -19,6 +19,7 @@ class TestSet(Base):
     instance_count = Column(Integer, nullable=False)
     class_counts   = Column(JSONB,   nullable=False)
     content_sha256 = Column(String,  nullable=False)
+    box_only       = Column(Boolean, nullable=False)   # the labels have no masks
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
 
     images = relationship("TestSetImage", cascade="all, delete-orphan", passive_deletes=True)

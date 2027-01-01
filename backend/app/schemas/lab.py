@@ -29,6 +29,7 @@ class TestSetResponse(BaseModel):
     instance_count: int
     class_counts:   Dict[str, int]
     content_sha256: str
+    box_only:       bool
     created_at:     datetime
 
 

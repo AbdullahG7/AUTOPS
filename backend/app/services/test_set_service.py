@@ -67,6 +67,7 @@ def register_test_set(db: DBSession, name: str, split: str, images_dir: str, lab
         instance_count = len(truth["annotations"]),
         class_counts   = {c: counts[i] for c, i in CATEGORY_IDS.items()},
         content_sha256 = hashlib.sha256(json.dumps([hashes, truth], sort_keys=True).encode()).hexdigest(),
+        box_only       = not any("segmentation" in a for a in truth["annotations"]),
         images         = [TestSetImage(file_name=file, sha256=sha) for file, sha in hashes.items()],
     )
     db.add(test_set)
@@ -166,6 +167,9 @@ def _truth_from_coco(labels: Path, photos: dict) -> dict:
         raise ValueError(f"The size in the labels is not the size of the photo: {_names(wrong)}")
     if any(a.get("iscrowd") for a in data["annotations"]):
         raise ValueError("Crowd labels (iscrowd = 1) are not supported")
+    masks = sum(bool(a.get("segmentation")) for a in data["annotations"])
+    if masks not in (0, len(data["annotations"])):
+        raise ValueError(f"{masks} of {len(data['annotations'])} labels have a mask. All labels need a mask, or none (a box-only test set)")
 
     image_ids  = {i["id"] for i in data["images"]}
     categories = {c["id"]: c["name"] for c in data["categories"]}
@@ -174,11 +178,11 @@ def _truth_from_coco(labels: Path, photos: dict) -> dict:
     return _truth(
         [{k: i[k] for k in ("id", "file_name", "width", "height")} for i in data["images"]],
         [{
-            "image_id":     a["image_id"],
-            "category_id":  _category_id(categories[a["category_id"]]),
-            "bbox":         a["bbox"],
-            "area":         a["area"],
-            "segmentation": a["segmentation"],
+            "image_id":    a["image_id"],
+            "category_id": _category_id(categories[a["category_id"]]),
+            "bbox":        a["bbox"],
+            "area":        a["area"],
+            **({"segmentation": a["segmentation"]} if masks else {}),
         } for a in data["annotations"]],
     )
 
