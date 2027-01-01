@@ -45,12 +45,20 @@ export default function Playground() {
         .pg-grid.busy { opacity: 0.45; }
         .pg-panel { background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 0.9rem; min-width: 0; }
         .pg-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0; font-size: 0.82rem; border-top: 1px solid var(--border); }
+        .pg-slider { flex: 1; min-width: 0; height: 4px; border-radius: 2px; background: var(--text-faint); appearance: none; cursor: pointer; }
+        .pg-slider::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; border-radius: 50%; background: currentColor; }
+        .pg-slider::-moz-range-thumb { border: none; width: 15px; height: 15px; border-radius: 50%; background: currentColor; }
+        .pg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+        .pg-number { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.4em; text-align: right; }
+        .pg-heading { font-size: 0.82rem; font-weight: 700; margin: 1rem 0 0.4rem; }
+        .pg-note { font-size: 0.82rem; color: var(--text-secondary); }
+        .pg-reset { background: none; border: none; color: var(--accent); font-size: 0.78rem; cursor: pointer; }
       `}</style>
 
       <main className="pg-page">
         <h1 style={{ fontSize: "1.3rem", fontWeight: "700" }}>Playground</h1>
         <p style={{ fontSize: "0.88rem", color: "var(--text-secondary)", marginTop: "0.3rem" }}>
-          Run one photo through three models. Nothing is saved.
+          Run one photo through three models. The sliders filter the stored boxes, so no model runs again. Nothing is saved.
         </p>
 
         <div {...getRootProps({ className: `pg-drop ${isDragActive ? "active" : ""} ${loading ? "busy" : ""}` })}>

@@ -1,11 +1,12 @@
+import { useState } from "react";
 import { CLASS_COLORS, CLASS_LABELS } from "../damageClasses";
 
 // Same rule as the backend: the cascade verdict, or the class threshold.
-function isKept(det, thresholds) {
-  return det.cascade ? det.cascade.keep : det.confidence >= thresholds[det.class_name];
+function isKept(det, thresholds, cascadeOn) {
+  return cascadeOn && det.cascade ? det.cascade.keep : det.confidence >= thresholds[det.class_name];
 }
 
-// Two layers: a label is never hidden under the mask of another box.
+// Two layers: a label is never hidden under the mask of another box. The most confident label is on top.
 function Overlay({ detections, width, height }) {
   const font = width * 0.032;
   const tagW = font * 2.3, tagH = font * 1.25;
@@ -24,7 +25,7 @@ function Overlay({ detections, width, height }) {
           </g>
         );
       })}
-      {detections.map((det, i) => {
+      {detections.toReversed().map((det, i) => {
         const x = Math.min(det.bbox[0], width - tagW);
         const y = Math.max(det.bbox[1] - tagH, 0);
         return (
@@ -38,8 +39,53 @@ function Overlay({ detections, width, height }) {
   );
 }
 
+// A class the cascade decides has no slider: its band replaces the threshold.
+function ThresholdRow({ className, value, min, band, onChange }) {
+  return (
+    <label className="pg-row">
+      <span className="pg-dot" style={{ background: CLASS_COLORS[className] }} />
+      <span style={{ width: "88px" }}>{CLASS_LABELS[className]}</span>
+      {band ? (
+        <span style={{ flex: 1, textAlign: "right", color: "var(--text-secondary)" }}>cascade band {band[0].toFixed(2)} to {band[1].toFixed(2)}</span>
+      ) : (
+        <>
+          <input className="pg-slider" type="range" min={min} max="1" step="0.01" value={value} onChange={(e) => onChange(Number(e.target.value))}
+            style={{ color: CLASS_COLORS[className] }} />
+          <span className="pg-number">{value.toFixed(2)}</span>
+        </>
+      )}
+    </label>
+  );
+}
+
+function JudgedCrops({ detections, keepP }) {
+  return (
+    <>
+      <h3 className="pg-heading">Judged by a specialist (kept from p {keepP.toFixed(2)})</h3>
+      {detections.length === 0 && <p className="pg-note">No box is in a cascade band.</p>}
+      {detections.map((det, i) => (
+        <div key={i} className="pg-row" data-testid="crop">
+          <img src={det.cascade.crop} alt={`${CLASS_LABELS[det.class_name]} crop`} width="96" height="96" style={{ borderRadius: "6px" }} />
+          <div style={{ lineHeight: "1.6" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <span className="pg-dot" style={{ background: CLASS_COLORS[det.class_name] }} />{CLASS_LABELS[det.class_name]}
+            </div>
+            <div>confidence {det.confidence.toFixed(3)}</div>
+            <div>specialist p {det.cascade.p.toFixed(3)}</div>
+            <strong style={{ color: det.cascade.keep ? "var(--success)" : "var(--danger)" }}>{det.cascade.keep ? "kept" : "rejected"}</strong>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+// Each panel has its own sliders, because models score differently. They stay when the photo changes.
 export default function ModelPanel({ model, photo }) {
-  const kept = model.detections.filter((det) => isKept(det, photo.class_thresholds));
+  const [thresholds, setThresholds] = useState(photo.class_thresholds);
+  const [cascadeOn,  setCascadeOn]  = useState(model.cascade);
+
+  const kept = model.detections.filter((det) => isKept(det, thresholds, cascadeOn));
 
   return (
     <section className="pg-panel" aria-label={model.version}>
@@ -53,18 +99,33 @@ export default function ModelPanel({ model, photo }) {
         <Overlay detections={kept} width={photo.width} height={photo.height} />
       </div>
 
-      <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", margin: "0.7rem 0 0.4rem" }}>
-        {kept.length} shown, {model.detections.length} raw boxes from confidence {photo.min_conf}
-      </p>
-      <ul style={{ listStyle: "none" }}>
-        {kept.map((det, i) => (
-          <li key={i} className="pg-row">
-            <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: CLASS_COLORS[det.class_name] }} />
-            <span style={{ flex: 1 }}>{CLASS_LABELS[det.class_name]}</span>
-            <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>{det.confidence.toFixed(3)}</span>
-          </li>
-        ))}
-      </ul>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+        <h3 className="pg-heading">Thresholds</h3>
+        <button className="pg-reset" onClick={() => setThresholds(photo.class_thresholds)}>Reset</button>
+      </div>
+      {Object.keys(CLASS_LABELS).map((name) => (
+        <ThresholdRow key={name} className={name} value={thresholds[name]} min={photo.min_conf}
+          band={cascadeOn ? photo.cascade_bands[name] : undefined}
+          onChange={(value) => setThresholds({ ...thresholds, [name]: value })} />
+      ))}
+      {model.cascade && (
+        <label className="pg-row" style={{ cursor: "pointer" }}>
+          <input type="checkbox" role="switch" checked={cascadeOn} onChange={(e) => setCascadeOn(e.target.checked)} />
+          Specialist cascade for glass and lamp
+        </label>
+      )}
+
+      <h3 className="pg-heading">{kept.length} shown of {model.detections.length} raw boxes</h3>
+      {kept.length === 0 && <p className="pg-note">No damage above these thresholds.</p>}
+      {kept.map((det, i) => (
+        <div key={i} className="pg-row" data-testid="kept">
+          <span className="pg-dot" style={{ background: CLASS_COLORS[det.class_name] }} />
+          <span style={{ flex: 1 }}>{CLASS_LABELS[det.class_name]}</span>
+          <span className="pg-number">{det.confidence.toFixed(3)}</span>
+        </div>
+      ))}
+
+      {cascadeOn && <JudgedCrops detections={model.detections.filter((det) => det.cascade?.crop)} keepP={photo.specialist_keep_p} />}
     </section>
   );
 }
