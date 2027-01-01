@@ -78,27 +78,29 @@ def match(truth: dict, predictions: list) -> dict:
     """
     Greedy matching per photo and class: the best score first, box IoU >= 0.5, every object once.
     Returns for each class the boxes from the highest to the lowest score, and the objects per photo.
+    "box" and "object" are positions in predictions and in truth["annotations"]. object is -1 without a match.
     A box keeps its match when boxes with a lower score are removed, so one matching serves every threshold.
     """
     image_index = {image["id"]: i for i, image in enumerate(truth["images"])}
     objects, boxes = defaultdict(list), defaultdict(list)
-    for a in truth["annotations"]:
-        objects[a["category_id"], a["image_id"]].append(a["bbox"])
-    for d in predictions:
-        boxes[d["category_id"], d["image_id"]].append(d)
+    for i, a in enumerate(truth["annotations"]):
+        objects[a["category_id"], a["image_id"]].append((i, a["bbox"]))
+    for i, d in enumerate(predictions):
+        boxes[d["category_id"], d["image_id"]].append((i, d))
 
     rows = defaultdict(list)
     for (category_id, image_id), found in boxes.items():
-        labelled = np.array(objects.get((category_id, image_id), []), dtype=float).reshape(-1, 4)
+        in_photo = objects.get((category_id, image_id), [])
+        labelled = np.array([bbox for _, bbox in in_photo], dtype=float).reshape(-1, 4)
         free     = np.ones(len(labelled), dtype=bool)
-        for d in sorted(found, key=lambda d: -d["score"]):
-            hit = False
+        for i, d in sorted(found, key=lambda row: -row[1]["score"]):
+            matched = -1
             if free.any():
-                iou  = np.where(free, _iou(d["bbox"], labelled), 0)
-                best = int(iou.argmax())
-                if iou[best] >= MATCH_IOU:
-                    free[best], hit = False, True
-            rows[category_id].append((d["score"], hit, image_index[image_id]))
+                overlap = np.where(free, iou(d["bbox"], labelled), 0)
+                best    = int(overlap.argmax())
+                if overlap[best] >= MATCH_IOU:
+                    free[best], matched = False, in_photo[best][0]
+            rows[category_id].append((d["score"], matched >= 0, image_index[image_id], i, matched))
 
     result = {}
     for category_id, name in enumerate(CLASS_NAMES, 1):
@@ -108,12 +110,14 @@ def match(truth: dict, predictions: list) -> dict:
             "score":   np.array([r[0] for r in ordered], dtype=float),
             "hit":     np.array([r[1] for r in ordered], dtype=bool),
             "image":   np.array([r[2] for r in ordered], dtype=int),
+            "box":     np.array([r[3] for r in ordered], dtype=int),
+            "object":  np.array([r[4] for r in ordered], dtype=int),
             "objects": np.array([per_image[i] for i in range(len(image_index))]),
         }
     return result
 
 
-def _iou(box: list, others: np.ndarray) -> np.ndarray:
+def iou(box: list, others: np.ndarray) -> np.ndarray:
     """IoU of one [x, y, w, h] box with many."""
     x, y, w, h = box
     width  = np.clip(np.minimum(x + w, others[:, 0] + others[:, 2]) - np.maximum(x, others[:, 0]), 0, None)
@@ -134,11 +138,16 @@ def scores(tp: int, fp: int, objects: int) -> dict:
     }
 
 
+def lowest_score(name: str, thresholds: dict, bands: dict) -> float:
+    """The run shows a box from this score. With the cascade, glass and lamp start at the bottom of their band."""
+    return bands[name][0] if name in bands else thresholds[name]
+
+
 def _operating_point(matched: dict, thresholds: dict, bands: dict) -> dict:
-    """TP, FP and FN at the thresholds of the run. With the cascade, glass and lamp start at the bottom of their band."""
+    """TP, FP and FN at the thresholds of the run."""
     result, total = {}, [0, 0, 0]
     for name, m in matched.items():
-        shown = m["score"] >= (bands[name][0] if name in bands else thresholds[name])
+        shown = m["score"] >= lowest_score(name, thresholds, bands)
         tp    = int((m["hit"] & shown).sum())
         row   = (tp, int(shown.sum()) - tp, int(m["objects"].sum()))
         result[name] = scores(*row)
