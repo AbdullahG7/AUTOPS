@@ -38,11 +38,13 @@ def run_metrics(truth: dict, predictions: list, settings: dict, split: str, box_
     sweep   = {name: _sweep(m) for name, m in matched.items()}
     bands   = settings["cascade_bands"] or {}
     return {
+        # Without any labelled damage there is nothing to find, so AP does not exist.
         "coco_ap": {
             "bbox":           coco_ap(truth, kept, "bbox"),
             "segm":           None if box_only else coco_ap(truth, kept, "segm"),
             "class_agnostic": class_agnostic_ap(truth, kept),
-        },
+        } if truth["annotations"] else None,
+        "false_alarms":    _false_alarms(matched, settings["class_thresholds"], bands),
         "operating_point": _operating_point(matched, settings["class_thresholds"], bands),
         "sweep":           {"thresholds": THRESHOLDS, "classes": sweep},
         # Thresholds are tuned on val only, never on a test set.
@@ -175,6 +177,25 @@ def _operating_point(matched: dict, thresholds: dict, bands: dict) -> dict:
         result[name] = scores(*row)
         total = [a + b for a, b in zip(total, row)]
     return {"classes": result, "all": scores(*total)}
+
+
+def _false_alarms(matched: dict, thresholds: dict, bands: dict) -> dict | None:
+    """Undamaged photos (no label at all) that get a box at the thresholds of the run. None: every photo has damage."""
+    undamaged = sum(m["objects"] for m in matched.values()) == 0
+    if not undamaged.any():
+        return None
+    alarmed, classes = set(), {}
+    for name, m in matched.items():
+        images = m["image"][m["score"] >= lowest_score(name, thresholds, bands)]
+        images = images[undamaged[images]].tolist()
+        alarmed.update(images)
+        classes[name] = {"photos": len(set(images)), "boxes": len(images)}
+    return {
+        "undamaged": int(undamaged.sum()),
+        "photos":    len(alarmed),
+        "boxes":     sum(c["boxes"] for c in classes.values()),
+        "classes":   classes,
+    }
 
 
 def _sweep(m: dict) -> dict:

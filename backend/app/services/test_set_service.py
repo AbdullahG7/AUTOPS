@@ -52,8 +52,6 @@ def register_test_set(db: DBSession, name: str, split: str, images_dir: str, lab
         label_format, truth = "yolo", _truth_from_yolo(labels, folder, photos)
     else:
         raise ValueError("The labels file must be a COCO .json or the .yaml of a YOLO-seg dataset")
-    if not truth["annotations"]:
-        raise ValueError("The labels have no objects")
 
     hashes   = {file: photo["sha256"] for file, photo in photos.items()}
     counts   = Counter(a["category_id"] for a in truth["annotations"])
@@ -67,7 +65,7 @@ def register_test_set(db: DBSession, name: str, split: str, images_dir: str, lab
         instance_count = len(truth["annotations"]),
         class_counts   = {c: counts[i] for c, i in CATEGORY_IDS.items()},
         content_sha256 = hashlib.sha256(json.dumps([hashes, truth], sort_keys=True).encode()).hexdigest(),
-        box_only       = not any("segmentation" in a for a in truth["annotations"]),
+        box_only       = bool(truth["annotations"]) and not any("segmentation" in a for a in truth["annotations"]),
         images         = [TestSetImage(file_name=file, sha256=sha) for file, sha in hashes.items()],
     )
     db.add(test_set)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import DataTable from "../components/DataTable";
+import FalseAlarmTable from "../components/FalseAlarmTable";
 import LineChart from "../components/LineChart";
 import { getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
@@ -33,9 +34,14 @@ export default function RunPage() {
           {!finished && <p role="status" className="lab-note">{run.progress ? `${run.progress.step} ${Math.round(100 * run.progress.fraction)}%` : "Waiting for the runs before it"}</p>}
           {run.metrics && (
             <>
-              <ApTable run={run} />
-              <ClassTable run={run} />
-              <ThresholdChart run={run} />
+              {run.metrics.false_alarms && <FalseAlarmTable runs={[run]} />}
+              {run.metrics.coco_ap && (
+                <>
+                  <ApTable run={run} />
+                  <ClassTable run={run} />
+                  <ThresholdChart run={run} />
+                </>
+              )}
             </>
           )}
           <Provenance run={run} />
@@ -53,10 +59,9 @@ const classList = (mean) => mean.classes.map((name) => CLASS_LABELS[name]).join(
 
 function ApTable({ run }) {
   const { bbox, segm, class_agnostic: agnostic } = run.metrics.coco_ap;
-  // Runs from before these means were added do not have them.
-  const means = bbox.means ? [
+  const means = [
     ["Box, 4-class mean", bbox.means["4_classes"]], ["Box, 3-class mean", bbox.means["3_classes"]], ["Box, class-agnostic", agnostic],
-  ] : [];
+  ];
   return (
     <section className="lab-card">
       <h2>COCO AP on the {run.test_set.split} set</h2>
@@ -68,13 +73,11 @@ function ApTable({ run }) {
           key: label, cells: [label, ...Object.keys(AP_COLUMNS).map((key) => percentCell(ap?.[key]))],
         }))} />
       {run.test_set.box_only && <p className="lab-note"><strong>{BOX_ONLY_NOTE}</strong></p>}
-      {means.length > 0 && (
-        <p className="lab-note">
-          Box and Mask are means over all classes that have labels here.
-          The 4-class mean is over {classList(bbox.means["4_classes"])}. The 3-class mean is over {classList(bbox.means["3_classes"])}.
-          Class-agnostic: all labels and boxes count as one class, so a wrong class name costs nothing.
-        </p>
-      )}
+      <p className="lab-note">
+        Box and Mask are means over all classes that have labels here.
+        The 4-class mean is over {classList(bbox.means["4_classes"])}. The 3-class mean is over {classList(bbox.means["3_classes"])}.
+        Class-agnostic: all labels and boxes count as one class, so a wrong class name costs nothing.
+      </p>
       <p className="lab-note">
         From pycocotools, in percent. Small is under 128² pixels, large is over 256² pixels (CarDD sizes).
         Do not compare with the numbers of an Ultralytics training log.

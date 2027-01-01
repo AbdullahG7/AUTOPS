@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import DataTable from "../components/DataTable";
+import FalseAlarmTable from "../components/FalseAlarmTable";
 import LineChart from "../components/LineChart";
 import { compareRuns, getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
@@ -35,6 +36,7 @@ export default function ComparePage() {
     return () => { current = false; clearTimeout(timer); };
   }, [runIds, className, maxFp]);
 
+  const hasDamage = runs?.[0].metrics.coco_ap;   // a test set with only undamaged cars has nothing to find
   const waiting = result && (result.className !== className || result.maxFp !== maxFp);
 
   return (
@@ -44,7 +46,8 @@ export default function ComparePage() {
       {runs && <p className="lab-note">{runs[0].test_set.name} ({runs[0].test_set.split}), {runs[0].test_set.image_count} photos</p>}
       {error && <p role="alert" className="lab-error">{error}</p>}
 
-      <section className="lab-card">
+      {runs?.[0].metrics.false_alarms && <FalseAlarmTable runs={runs} />}
+      {hasDamage && <section className="lab-card">
         <div className="lab-filters">
           <label>Class
             <select className="lab-input" value={className} onChange={(e) => setClassName(e.target.value)}>
@@ -59,9 +62,9 @@ export default function ComparePage() {
         <p className="lab-note" style={{ marginTop: "0.6rem" }}>
           Every run gets its own threshold, so that all runs make the same number of mistakes. Then their recall and F1 can be compared fairly.
         </p>
-      </section>
+      </section>}
 
-      {runs && result && (
+      {hasDamage && result && (
         <>
           <div style={{ opacity: waiting ? 0.5 : 1 }}>
             <ComparedTables runs={runs} result={result} />
