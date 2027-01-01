@@ -80,16 +80,18 @@ Download the three models in the Admin Dashboard first.
 ### Lab
 Open `/lab` as an admin.
 
-1. **Register a test set**: a photo folder on this computer, and its labels (a COCO JSON file, or a folder with YOLO polygon files). Every photo is checked and its SHA-256 is saved. A broken, missing or unlabelled photo is refused. Classes must have the names of the six classes above.
+1. **Register a test set**: a photo folder on this computer, and its labels (a COCO `.json` file, or the `.yaml` file of a YOLO-seg dataset). Every photo is checked and its SHA-256 is saved. A broken, missing or unlabelled photo is refused. Classes must have the names of the six classes above.
 2. **Start a run**: one model version with your settings (image size, NMS IoU, class thresholds, cascade). Runs work in the background, one at a time.
 3. **Read the run**: box and mask AP, TP/FP/FN per class, a chart over all thresholds, and where the numbers come from (file hashes, settings, versions, git commit).
-4. **Compare 2 to 4 runs** on the same test set. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
+4. **Look at the errors**: click a class, an FP or an FN. You see false positives, missed objects and confusions as picture tiles, with labels in blue and boxes of the model in orange. Every tile says why it is an error. Filter by class, reason, size and confidence, and click a tile for the full photo.
+5. **Compare 2 to 4 runs** on the same test set. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
 
 Good to know:
 
 - AP comes from Ultralytics `val` and pycocotools (confidence from 0.001, batch 4), so it matches the table above: 62.7 / 57.9 for V3.0.8.4.226 on CarDD test. Detection in the app uses a stricter NMS IoU (0.45), so its AP would be a bit lower.
 - A set is `val` or `test`. Best thresholds are shown only for `val` sets, because nothing is tuned on a test set.
 - AP for small objects is not stable on CarDD test. Glass and tire have one small object each, so one box can change it by 13 points.
+- The error counts are always the FP and FN of the run. A confusion (right place, wrong class) is one false positive and one missed object.
 - The raw predictions are saved in `LAB_DIR/runs/{id}/predictions.json.gz`. Photos are linked into `LAB_DIR`, not copied, so `LAB_DIR` must be on the same drive as the photos.
 - A run needs about 4 GB of GPU memory. Detection still works during a run, but it is slower.
 - If the backend stops during a run, the run is marked as failed. Start it again.
@@ -159,6 +161,7 @@ autops/
 │   │   │   ├── test_set_service.py  # Checks and registers a test set
 │   │   │   ├── eval_service.py  # Executes evaluation runs
 │   │   │   ├── metrics_service.py   # AP, TP/FP/FN, comparison
+│   │   │   ├── error_service.py     # Errors of a run, with reasons and pictures
 │   │   │   ├── auth_service.py  # Checks Supabase access tokens
 │   │   │   └── storage_service.py  # Images in Supabase Storage
 │   │   ├── middleware/
@@ -181,6 +184,9 @@ autops/
 │   │   │   ├── ProtectedRoute.jsx
 │   │   │   ├── ModelPanel.jsx   # One model in the playground
 │   │   │   ├── LineChart.jsx    # Charts of the lab
+│   │   │   ├── ErrorTile.jsx    # One error
+│   │   │   ├── PhotoDrawing.jsx # Labels and boxes on a photo
+│   │   │   ├── PhotoView.jsx    # Full photo of an error
 │   │   │   ├── UploadZone.jsx
 │   │   │   ├── ImageEditor.jsx
 │   │   │   └── FeedbackButton.jsx
@@ -190,6 +196,7 @@ autops/
 │   │   │   ├── Playground.jsx
 │   │   │   ├── Lab.jsx          # Runs, new run, test sets
 │   │   │   ├── RunPage.jsx      # One run
+│   │   │   ├── ErrorsPage.jsx   # Errors of one run
 │   │   │   ├── ComparePage.jsx  # 2 to 4 runs
 │   │   │   ├── LoginPage.jsx
 │   │   │   ├── ResetPassword.jsx
@@ -197,6 +204,7 @@ autops/
 │   │   ├── damageClasses.js     # Class names and colors for the playground and the lab
 │   │   ├── lab.css              # Styles of the lab pages
 │   │   ├── labFormat.js         # Number formats of the lab pages
+│   │   ├── errorReasons.js      # Words for the kinds and reasons of errors
 │   │   └── services/
 │   │       ├── api.js           # Backend calls
 │   │       └── supabase.js      # Supabase client (login)
@@ -309,6 +317,8 @@ Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS
 | GET, POST | `/api/lab/test-sets` | List or register test sets (admin) |
 | GET, POST | `/api/lab/runs` | List or start evaluation runs (admin) |
 | GET | `/api/lab/runs/{id}` | One run with its metrics (admin) |
+| GET | `/api/lab/runs/{id}/errors` | Errors of a run as picture tiles (admin) |
+| GET | `/api/lab/runs/{id}/photos/{image_id}` | One photo with all labels and boxes (admin) |
 | GET | `/api/lab/compare` | 2 to 4 runs at the same number of false positives (admin) |
 | GET | `/api/sessions/` | List sessions |
 | GET | `/api/sessions/{id}` | One session, with signed image URLs |

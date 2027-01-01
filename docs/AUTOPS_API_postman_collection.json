@@ -464,7 +464,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": { "mode": "raw", "raw": "{\n  \"name\": \"CarDD test\",\n  \"split\": \"test\",\n  \"images_dir\": \"C:/data/CarDD_COCO/test2017\",\n  \"labels_path\": \"C:/data/CarDD_COCO/annotations/instances_test2017.json\"\n}" },
             "url": { "raw": "{{base_url}}/api/lab/test-sets", "host": ["{{base_url}}"], "path": ["api","lab","test-sets"] },
-            "description": "Admin only. Registers a labelled folder on the computer of the backend. split is val or test. labels_path is a COCO JSON file or a folder with YOLO polygon files. 400 explains what is wrong with the folder, 409 means the name is taken."
+            "description": "Admin only. Registers a labelled folder on the computer of the backend. split is val or test. labels_path is a COCO .json file, or the .yaml file of a YOLO-seg dataset. 400 explains what is wrong with the folder, 409 means the name is taken."
           },
           "response": [
             { "name": "201 Created", "status": "Created", "code": 201,
@@ -519,6 +519,38 @@
           "response": [
             { "name": "200 OK", "status": "OK", "code": 200,
               "body": "{\n  \"id\": 1,\n  \"test_set_id\": 1,\n  \"model_version\": \"V3.0.8.4.226/best.pt\",\n  \"status\": \"done\",\n  \"error\": null,\n  \"settings\": {\n    \"imgsz\": null,\n    \"iou\": 0.7,\n    \"conf\": 0.001,\n    \"batch\": 4,\n    \"class_thresholds\": {\n      \"dent\": 0.45,\n      \"scratch\": 0.35,\n      \"crack\": 0.35,\n      \"glass_shatter\": 0.45,\n      \"lamp_broken\": 0.5,\n      \"tire_flat\": 0.65\n    },\n    \"cascade_bands\": null\n  },\n  \"box_ap\": 0.6267,\n  \"mask_ap\": 0.5792,\n  \"progress\": null,\n  \"created_at\": \"2027-01-01T10:05:00Z\",\n  \"finished_at\": \"2027-01-01T10:05:26Z\",\n  \"weights_sha256\": \"0ac6087c...\",\n  \"ultralytics_version\": \"8.4.226\",\n  \"git_commit\": \"58fbeb9e...\"\n}" }
+          ]
+        },
+        {
+          "name": "Run Errors",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/lab/runs/1/errors?kind=fn&class_name=dent&page=1",
+              "host": ["{{base_url}}"], "path": ["api","lab","runs","1","errors"],
+              "query": [
+                { "key": "kind", "value": "fn", "description": "fp, fn or confusion" },
+                { "key": "class_name", "value": "dent", "description": "all, or one class" },
+                { "key": "page", "value": "1", "description": "Page number, from 1" }
+              ]
+            },
+            "description": "Admin only. Errors of a finished run, 24 per page, highest confidence first. kind is fp, fn or confusion (right place, wrong class). Optional: class_name, reason (bad_fit, no_label, wrong_class, second_box, below_threshold, rejected, not_found), size (small, medium, large), min_conf, max_conf, page. counts are the numbers of the class without the other filters. bbox and crop are x, y, width, height in photo pixels. picture is a data URL (shortened here)."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "{\n  \"counts\": {\n    \"fp\": 34,\n    \"fn\": 105,\n    \"confusion\": 11\n  },\n  \"reasons\": {\n    \"below_threshold\": 60,\n    \"not_found\": 28,\n    \"bad_fit\": 12,\n    \"wrong_class\": 5\n  },\n  \"total\": 105,\n  \"page_size\": 24,\n  \"tiles\": [\n    {\n      \"image_id\": 1,\n      \"file_name\": \"000001.jpg\",\n      \"reason\": \"below_threshold\",\n      \"size\": \"medium\",\n      \"label\": {\n        \"class_name\": \"dent\",\n        \"bbox\": [\n          100.0,\n          200.0,\n          300.0,\n          150.0\n        ],\n        \"score\": null\n      },\n      \"box\": {\n        \"class_name\": \"dent\",\n        \"bbox\": [\n          100.0,\n          200.0,\n          300.0,\n          150.0\n        ],\n        \"score\": 0.443\n      },\n      \"crop\": [\n        10,\n        35,\n        480,\n        480\n      ],\n      \"picture\": \"data:image/jpeg;base64,...\"\n    }\n  ]\n}" }
+          ]
+        },
+        {
+          "name": "Error Photo",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{base_url}}/api/lab/runs/1/photos/1", "host": ["{{base_url}}"], "path": ["api","lab","runs","1","photos","1"] },
+            "description": "Admin only. One full photo with all labels and all boxes the run shows. right means a found object, or a box that matches a label. The picture is the original file as a data URL. Shortened here."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "{\n  \"file_name\": \"000001.jpg\",\n  \"width\": 1000,\n  \"height\": 667,\n  \"picture\": \"data:image/jpeg;base64,...\",\n  \"labels\": [\n    {\n      \"class_name\": \"dent\",\n      \"bbox\": [\n        100.0,\n        200.0,\n        300.0,\n        150.0\n      ],\n      \"score\": null,\n      \"right\": false,\n      \"outlines\": [\n        [\n          [\n            100.0,\n            200.0\n          ],\n          [\n            400.0,\n            200.0\n          ],\n          [\n            400.0,\n            350.0\n          ]\n        ]\n      ]\n    }\n  ],\n  \"boxes\": []\n}" }
           ]
         },
         {
