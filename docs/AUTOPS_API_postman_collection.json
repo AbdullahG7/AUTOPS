@@ -166,6 +166,42 @@
     },
 
     {
+      "name": "Playground",
+      "item": [
+        {
+          "name": "Run Playground (admin)",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+            "pm.test('Has 3 models', () => pm.expect(pm.response.json().models).to.have.lengthOf(3));"
+          ], "type": "text/javascript" } }],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "description": "One car photo (jpg/jpeg/png, max 10MB)" }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/playground",
+              "host": ["{{base_url}}"], "path": ["api","playground"]
+            },
+            "description": "Run one photo through V3.0.8.4.226, V2.8.4.226 and V2.8.0.196.\n\nReturns every box from confidence 0.05, with mask outlines in photo pixels. Glass and lamp boxes of V3.0.8.4.226 also have a cascade verdict. p and crop are null when the box is outside the cascade band.\n\nRequirements:\n- Admin only\n- The three models must be downloaded (Admin Dashboard)\n\nNothing is saved."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "{\n  \"width\": 1800,\n  \"height\": 1202,\n  \"min_conf\": 0.05,\n  \"class_thresholds\": { \"glass_shatter\": 0.45, \"lamp_broken\": 0.5, \"dent\": 0.45, \"scratch\": 0.35, \"crack\": 0.35, \"tire_flat\": 0.65 },\n  \"cascade_bands\": { \"glass_shatter\": [0.05, 0.35], \"lamp_broken\": [0.3, 0.65] },\n  \"specialist_keep_p\": 0.5,\n  \"models\": [\n    {\n      \"version\": \"V3.0.8.4.226/best.pt\",\n      \"imgsz\": 736,\n      \"cascade\": true,\n      \"detections\": [\n        {\n          \"class_name\": \"glass_shatter\",\n          \"confidence\": 0.1467,\n          \"bbox\": [607.4, 121.0, 1261.1, 290.4],\n          \"outlines\": [[[700, 130], [1200, 200], [650, 280]]],\n          \"cascade\": { \"keep\": true, \"p\": 0.525, \"crop\": \"data:image/jpeg;base64,...\" }\n        }\n      ]\n    }\n  ]\n}" },
+            { "name": "403 Not an admin", "status": "Forbidden", "code": 403,
+              "body": "{\"detail\": \"Admin access required\"}" },
+            { "name": "409 Model not downloaded", "status": "Conflict", "code": 409,
+              "body": "{\"detail\": \"Download these models in the Admin Dashboard first: V2.8.4.226/best.pt\"}" }
+          ]
+        }
+      ]
+    },
+
+    {
       "name": "Sessions",
       "item": [
         {

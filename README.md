@@ -61,8 +61,20 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 - **User authentication** — Supabase Auth: email and password, password reset
 - **Role-based access** — regular users see their own sessions only; admin sees everything
 - **Admin dashboard** — live stats, model metrics with training curves, user list, activity logs, feedback inbox
+- **Playground (admin)** — run one photo through V3.0.8.4.226, V2.8.4.226 and V2.8.0.196 side by side, see below
 - **Activity logging** — every API call logged with user, action, path, status, IP, duration
 - **Feedback system** — star-rated user feedback, visible in admin dashboard
+
+### Playground
+Open `/playground` as an admin and choose one photo.
+
+- Each model runs once, at the image size it was trained at, and returns every box from confidence 0.05.
+- Each model has its own six class sliders. They filter the stored boxes in the browser, so no model runs again.
+- V3.0.8.4.226 has a switch for the specialist cascade. For every box in a cascade band you see the crop, the specialist's p, and if the box was kept or rejected.
+- With the default settings you see the same boxes as in normal detection.
+- Nothing is saved: no session and no photo.
+
+Download the three models in the Admin Dashboard first.
 
 ---
 
@@ -71,12 +83,12 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 ```
 ┌─────────────────────────────────────────────────────┐
 │                    React Frontend                    │
-│  Detect · History · Admin Dashboard · Image Editor  │
+│  Detect · History · Playground · Admin Dashboard    │
 └────────────────────┬────────────────────────────────┘
                      │ HTTP + Supabase access token (Bearer)
 ┌────────────────────▼────────────────────────────────┐
 │                   FastAPI Backend                    │
-│  Detection · Sessions · Admin · Middleware           │
+│  Detection · Sessions · Playground · Admin           │
 ├──────────────┬──────────────────────────────────────┤
 │  Supabase    │  YOLO26s-seg + ResNet18              │
 │  Auth        │  (Hugging Face:                      │
@@ -119,6 +131,7 @@ autops/
 │   │   │   ├── auth.py          # Own profile + feedback
 │   │   │   ├── detection.py     # Damage detection
 │   │   │   ├── sessions.py      # Session management
+│   │   │   ├── playground.py    # One photo, three models (admin)
 │   │   │   └── admin.py         # Admin dashboard
 │   │   ├── services/
 │   │   │   ├── yolo_service.py  # Inference pipeline
@@ -142,15 +155,18 @@ autops/
 │   │   ├── components/
 │   │   │   ├── Navbar.jsx
 │   │   │   ├── ProtectedRoute.jsx
+│   │   │   ├── ModelPanel.jsx   # One model in the playground
 │   │   │   ├── UploadZone.jsx
 │   │   │   ├── ImageEditor.jsx
 │   │   │   └── FeedbackButton.jsx
 │   │   ├── pages/
 │   │   │   ├── Home.jsx
 │   │   │   ├── History.jsx
+│   │   │   ├── Playground.jsx
 │   │   │   ├── LoginPage.jsx
 │   │   │   ├── ResetPassword.jsx
 │   │   │   └── AdminDashboard.jsx
+│   │   ├── damageClasses.js     # Class names and colors for the playground
 │   │   └── services/
 │   │       ├── api.js           # Backend calls
 │   │       └── supabase.js      # Supabase client (login)
@@ -256,6 +272,7 @@ Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS
 |---|---|---|
 | GET | `/api/auth/me` | Own profile |
 | POST | `/api/detect/` | Detect damage |
+| POST | `/api/playground` | One photo through three models (admin, saves nothing) |
 | GET | `/api/sessions/` | List sessions |
 | GET | `/api/sessions/{id}` | One session, with signed image URLs |
 | POST | `/api/sessions/{id}/images/{det_id}/redetect` | Re-detect after edit |
