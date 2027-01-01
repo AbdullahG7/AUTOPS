@@ -99,7 +99,7 @@ function ClassTable({ run }) {
     <section className="lab-card">
       <h2>Per class</h2>
       <DataTable
-        caption={`Results of ${modelNames([run])[0]} per class on ${testSetText(run.test_set)}. AP is COCO AP in percent. A box is correct from box IoU 0.5.`}
+        caption={`Results of ${modelNames([run])[0]} per class on ${testSetText(run.test_set)}. AP is COCO AP in percent. A box is correct from box IoU ${run.settings.match_iou}.`}
         source={sourceText([run])}
         columns={[
           { label: "Class", text: true }, { label: "Box AP" }, { label: "Mask AP" }, { label: "Threshold" },
@@ -118,7 +118,7 @@ function ClassTable({ run }) {
           { key: "all", total: true, cells: ["All", percentCell(run.box_ap), percentCell(run.mask_ap), "", ...counts(point.all, "all"), ...(best ? ["", ""] : [])] },
         ]} />
       <p className="lab-note">
-        TP, FP and FN are counted at the thresholds of this run, with box IoU 0.5 or more.
+        TP, FP and FN are counted at the thresholds of this run, with box IoU {run.settings.match_iou} or more.
         Click a class, an FP or an FN to see the photos.
         {bands && " In a cascade band, the specialist decides. Above it, every box counts."}
         {best

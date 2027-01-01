@@ -81,7 +81,7 @@ Download the three models in the Admin Dashboard first.
 Open `/lab` as an admin.
 
 1. **Register a test set**: a photo folder on this computer, and its labels (a COCO `.json` file, or the `.yaml` file of a YOLO-seg dataset). Every photo is checked and its SHA-256 is saved. A broken or missing photo is refused, and so is a photo that the labels do not list (for YOLO: one without a `.txt` file). Classes must have the names of the six classes above. A COCO file without any masks gives a **box-only** test set. A listed photo without any label counts as an undamaged car.
-2. **Start a run**: one model version with your settings (image size, NMS IoU, class thresholds, cascade). Runs work in the background, one at a time.
+2. **Start a run**: one model version with your settings (image size, NMS IoU, max boxes per photo, test-time augmentation, fp16, match IoU, class thresholds, cascade and its specialist keep p). Runs work in the background, one at a time.
 3. **Read the run**: box and mask AP, TP/FP/FN per class, a chart over all thresholds, and where the numbers come from (file hashes, settings, versions, git commit).
 4. **Look at the errors**: click a class, an FP or an FN. You see false positives, missed objects and confusions as picture tiles, with labels in blue and boxes of the model in orange. Every tile says why it is an error. Filter by class, reason, size and confidence, and click a tile for the full photo.
 5. **Compare 2 to 4 runs** on the same test set. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.

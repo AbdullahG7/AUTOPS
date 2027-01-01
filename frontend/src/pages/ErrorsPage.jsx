@@ -46,7 +46,7 @@ export default function ErrorsPage() {
 
       {found && (
         <>
-          <Filters filters={filters} page={found.page} onChange={change} />
+          <Filters matchIou={run?.settings.match_iou} filters={filters} page={found.page} onChange={change} />
           <section className="lab-card" style={{ opacity: found.query === query ? 1 : 0.5 }}>
             <DrawingLegend />
             {found.page.total === 0 && <p className="lab-note">No errors with these filters.</p>}
@@ -62,13 +62,14 @@ export default function ErrorsPage() {
   );
 }
 
-const NOTES = {
-  fp:        "The model shows a box, but it matches no label of that class (box IoU under 0.5). The size is the mask of the model, or its box on a box-only test set.",
+// matchIou: the box IoU from which a box counts as found, a setting of the run.
+const notes = (matchIou) => ({
+  fp:        `The model shows a box, but it matches no label of that class (box IoU under ${matchIou}). The size is the mask of the model, or its box on a box-only test set.`,
   fn:        "There is a label, but no matching box. The confidence is the best box of the model on it, or 0 without one.",
-  confusion: "The place is right (box IoU 0.5 or more), but the class is wrong. These errors are also in the other two lists.",
-};
+  confusion: `The place is right (box IoU ${matchIou} or more), but the class is wrong. These errors are also in the other two lists.`,
+});
 
-function Filters({ filters, page, onChange }) {
+function Filters({ filters, page, matchIou, onChange }) {
   const select = (label, name, options) => (
     <label>{label}
       <select className="lab-input" value={filters[name]} onChange={(e) => onChange({ [name]: e.target.value })}>
@@ -92,7 +93,7 @@ function Filters({ filters, page, onChange }) {
           <button key={kind} aria-pressed={filters.kind === kind} onClick={() => onChange({ kind, reason: "all" })}>{label} ({page.counts[kind]})</button>
         ))}
       </div>
-      <p className="lab-note" style={{ margin: "0.7rem 0" }}>{NOTES[filters.kind]}</p>
+      <p className="lab-note" style={{ margin: "0.7rem 0" }}>{matchIou != null && notes(matchIou)[filters.kind]}</p>
       <div className="lab-filters">
         {select("Class", "class_name", CLASS_LABELS)}
         {filters.kind !== "confusion" && select("Reason", "reason", reasons)}
