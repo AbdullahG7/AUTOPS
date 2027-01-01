@@ -3,7 +3,7 @@ from typing import Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.services.yolo_service import CASCADE_BANDS, CASCADE_MODEL_VERSION, CLASS_CONF_THRESHOLDS
+from app.services.yolo_service import CASCADE_BANDS, CLASS_CONF_THRESHOLDS
 
 Fraction = Field(ge=0, le=1)
 
@@ -61,6 +61,11 @@ class TestSetResponse(BaseModel):
 
 # ── Runs ───────────────────────────────────────────────────────────────────
 class RunRequest(BaseModel):
+    """
+    A tune run (val set) finds the thresholds and, with tune_bands, the cascade bands: it takes none.
+    A test run (test set) takes typed thresholds and bands, or those of a tune run (settings_from_run_id).
+    Which kind of run it is follows from the split of the dataset, so the route checks the combination.
+    """
     test_set_id:      int
     model_version:    str
     imgsz:            Optional[int] = Field(None, ge=32, le=2048, multiple_of=32)   # None: the size the model was trained at
@@ -70,25 +75,25 @@ class RunRequest(BaseModel):
     half:             bool                                  # fp16
     match_iou:        float = Field(gt=0, lt=1)             # a box with this IoU or more with a label counts as found
     specialist_keep_p: float = Fraction
-    class_thresholds: Dict[str, float]
-    cascade_bands:    Optional[Dict[str, Tuple[float, float]]] = None               # None: no cascade
+    tune_bands:       bool = False                                                  # tune run: also tune the cascade bands
+    class_thresholds: Optional[Dict[str, float]] = None                             # test run: typed thresholds
+    cascade_bands:    Optional[Dict[str, Tuple[float, float]]] = None               # test run: typed bands (None: no cascade)
+    settings_from_run_id: Optional[int] = None                                      # test run: the tuned thresholds of this run
+    use_cascade:      bool = False                                                  # with settings_from_run_id: its tuned bands too
 
     @field_validator("class_thresholds")
     @classmethod
     def one_threshold_per_class(cls, value):
-        if set(value) != set(CLASS_CONF_THRESHOLDS) or not all(0 <= t <= 1 for t in value.values()):
+        if value is not None and (set(value) != set(CLASS_CONF_THRESHOLDS) or not all(0 <= t <= 1 for t in value.values())):
             raise ValueError("Give one threshold from 0 to 1 for each class")
         return value
 
-    @model_validator(mode="after")
-    def check_cascade(self):
-        if self.cascade_bands is None:
-            return self
-        if self.model_version != CASCADE_MODEL_VERSION:
-            raise ValueError(f"The cascade works only with {CASCADE_MODEL_VERSION}")
-        if set(self.cascade_bands) != set(CASCADE_BANDS) or not all(0 < low < high <= 1 for low, high in self.cascade_bands.values()):
+    @field_validator("cascade_bands")
+    @classmethod
+    def one_band_per_specialist(cls, value):
+        if value is not None and (set(value) != set(CASCADE_BANDS) or not all(0 < low < high <= 1 for low, high in value.values())):
             raise ValueError("Give a band for glass_shatter and lamp_broken, with the low end below the high end")
-        return self
+        return value
 
 
 class RunProgress(BaseModel):
@@ -98,6 +103,7 @@ class RunProgress(BaseModel):
 
 class RunSummary(BaseModel):
     id:            int
+    kind:          Literal["tune", "test"]   # tune on a val set, test on a test set
     test_set_id:   int
     model_version: str
     status:        str
@@ -118,6 +124,7 @@ class RunResponse(RunSummary):
     ultralytics_version: Optional[str]
     git_commit:          Optional[str]
     test_set_sha256:     str
+    settings_from_run_id: Optional[int]
     predictions_path:    Optional[str]
     predictions_sha256:  Optional[str]
     started_at:          Optional[datetime]
@@ -131,7 +138,6 @@ class LabOptions(BaseModel):
     match_iou:        float
     specialist_keep_p: float
     class_thresholds: Dict[str, float]
-    cascade_version:  str
     cascade_bands:    Dict[str, Tuple[float, float]]
 
 

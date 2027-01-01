@@ -13,7 +13,7 @@ import numpy as np
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
-from app.services.yolo_service import CLASS_NAMES
+from app.services.yolo_service import CLASS_NAMES, SPECIALIST_FILES
 
 AREA_RANGES = [[0, 1e10], [0, 128**2], [128**2, 256**2], [256**2, 1e10]]   # all, small, medium, large (CarDD paper)
 AP_NAMES    = ["AP", "AP50", "AP75", "AP_S", "AP_M", "AP_L"]
@@ -24,6 +24,7 @@ MEANS       = {   # means over some classes, to compare test sets that do not ha
 MATCH_IOU   = 0.5     # default of a new run: the box IoU a box needs with a label to count as found
 MAX_DET     = 300     # default of a new run: Ultralytics val keeps at most this many boxes per photo
 THRESHOLDS  = [round(0.01 * i, 2) for i in range(1, 100)]
+BAND_EDGES  = [round(0.05 * i, 2) for i in range(1, 21)]   # 0.05 to 1.0: the ends of the cascade bands a tune run tries
 MAX_FP      = 300     # end of the recall curve on the comparison page
 RESAMPLES   = 1000    # bootstrap
 
@@ -43,11 +44,24 @@ def drop_rejected(predictions: list, settings: dict) -> list:
     return [d for d in predictions if not rejected(d, settings)]
 
 
+def applied_thresholds(settings: dict, tuned: dict | None) -> dict:
+    """
+    The thresholds a run shows its boxes at. A test run has them in its settings (typed, or copied from a tune run).
+    A tune run finds them: it shows its boxes at the tuned thresholds, without the cascade.
+    """
+    if tuned is None:
+        return {"class_thresholds": settings["class_thresholds"], "cascade_bands": settings["cascade_bands"]}
+    return {"class_thresholds": tuned["class_thresholds"], "cascade_bands": None}
+
+
 def run_metrics(truth: dict, predictions: list, settings: dict, split: str, box_only: bool) -> dict:
-    kept    = drop_rejected(predictions, settings)
+    kept    = drop_rejected(predictions, settings)   # a tune run has no bands, so nothing is dropped
     matched = match(truth, kept, settings["match_iou"])
     sweep   = {name: _sweep(m) for name, m in matched.items()}
-    bands   = settings["cascade_bands"] or {}
+    # Only a val set tunes. A test set is never used to choose a threshold or a band.
+    tuned   = _tune(truth, predictions, sweep, settings) if split == "val" else None
+    applied = applied_thresholds(settings, tuned)
+    bands   = applied["cascade_bands"] or {}
     return {
         # Without any labelled damage there is nothing to find, so AP does not exist.
         "coco_ap": {
@@ -55,11 +69,10 @@ def run_metrics(truth: dict, predictions: list, settings: dict, split: str, box_
             "segm":           None if box_only else coco_ap(truth, kept, "segm"),
             "class_agnostic": class_agnostic_ap(truth, kept),
         } if truth["annotations"] else None,
-        "false_alarms":    _false_alarms(matched, settings["class_thresholds"], bands),
-        "operating_point": _operating_point(matched, settings["class_thresholds"], bands),
+        "false_alarms":    _false_alarms(matched, applied["class_thresholds"], bands),
+        "operating_point": _operating_point(matched, applied["class_thresholds"], bands),
         "sweep":           {"thresholds": THRESHOLDS, "classes": sweep},
-        # Thresholds are tuned on val only, never on a test set.
-        "best_thresholds": _best_thresholds(sweep, bands) if split == "val" else None,
+        "tuned":           tuned,
     }
 
 
@@ -221,14 +234,41 @@ def _sweep(m: dict) -> dict:
     }
 
 
-def _best_thresholds(sweep: dict, bands: dict) -> dict:
-    """The threshold with the best F1 per class. The cascade classes have a band, not a threshold."""
-    best = {}
+# ── Tuning on a val set ────────────────────────────────────────────────────
+
+def _tune(truth: dict, predictions: list, sweep: dict, settings: dict) -> dict:
+    """The threshold with the best F1 for every class, and with tune_bands the best cascade band for glass and lamp."""
+    classes = {}
     for name, s in sweep.items():
-        if name not in bands and s["objects"]:
-            f1 = [scores(tp, fp, s["objects"])["f1"] for tp, fp in zip(s["tp"], s["fp"])]
-            i  = int(np.argmax(f1))
-            best[name] = {"threshold": THRESHOLDS[i], "f1": f1[i]}
+        if not s["objects"]:
+            raise ValueError(f"This val set has no {name} labels, so its threshold can't be tuned")
+        f1 = [scores(tp, fp, s["objects"])["f1"] for tp, fp in zip(s["tp"], s["fp"])]
+        i  = int(np.argmax(f1))   # the lowest threshold among equal F1
+        classes[name] = {"threshold": THRESHOLDS[i], **scores(s["tp"][i], s["fp"][i], s["objects"])}
+    bands = {name: _best_band(truth, predictions, name, settings) for name in SPECIALIST_FILES} if settings["tune_bands"] else None
+    return {
+        "class_thresholds": {name: c["threshold"] for name, c in classes.items()},
+        "classes":          classes,
+        "cascade_bands":    {name: b["band"] for name, b in bands.items()} if bands else None,
+        "bands":            bands,
+    }
+
+
+def _best_band(truth: dict, predictions: list, name: str, settings: dict) -> dict:
+    """
+    The cascade band with the best F1 for one class. Below the band a box is dropped, inside it the specialist
+    decides, above it the box is kept. Rejected boxes can free a label for a lower box, so every band is matched again.
+    """
+    category_id = CLASS_NAMES.index(name) + 1
+    own  = [d for d in predictions if d["category_id"] == category_id and d["score"] >= BAND_EDGES[0]]
+    best = None
+    for i, low in enumerate(BAND_EDGES[:-1]):
+        for high in BAND_EDGES[i + 1:]:
+            kept = [d for d in own if d["score"] >= high or (d["score"] >= low and d["p"] >= settings["specialist_keep_p"])]
+            m    = match(truth, kept, settings["match_iou"])[name]
+            row  = scores(int(m["hit"].sum()), int((~m["hit"]).sum()), int(m["objects"].sum()))
+            if best is None or (row["f1"] or 0) > (best["f1"] or 0):   # the first band among equal F1
+                best = {"band": [low, high], **row}
     return best
 
 

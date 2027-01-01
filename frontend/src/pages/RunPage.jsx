@@ -29,11 +29,13 @@ export default function RunPage() {
       {run && (
         <>
           <h1>{runName(run)}</h1>
-          <p className="lab-note">{run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, {run.test_set.instance_count} objects. <Link to={`/lab/models/${shortVersion(run.model_version)}`}>About this model</Link></p>
+          <p className="lab-note">{run.kind === "tune" ? "Tune run" : "Test run"} on {run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, {run.test_set.instance_count} objects. <Link to={`/lab/models/${shortVersion(run.model_version)}`}>About this model</Link></p>
+          {run.kind === "tune" && <p className="lab-note"><strong>This is a val set. The thresholds and bands were tuned on these photos, so the numbers here are not a test result. Test them on a test set.</strong></p>}
           {run.status === "failed" && <p role="alert" className="lab-error">This run failed. {run.error}</p>}
           {!finished && <p role="status" className="lab-note">{run.progress ? `${run.progress.step} ${Math.round(100 * run.progress.fraction)}%` : "Waiting for the runs before it"}</p>}
           {run.metrics && (
             <>
+              {run.metrics.tuned && <TunedBands run={run} />}
               {run.metrics.false_alarms && <FalseAlarmTable runs={[run]} />}
               {run.metrics.coco_ap && (
                 <>
@@ -51,7 +53,37 @@ export default function RunPage() {
   );
 }
 
+// The thresholds the run shows its boxes at: the tuned ones for a tune run (without the cascade), its settings for a test run.
+const applied = (run) => run.kind === "tune"
+  ? { class_thresholds: run.metrics.tuned.class_thresholds, cascade_bands: null }
+  : run.settings;
+
 // ── Numbers ────────────────────────────────────────────────────────────────
+
+function TunedBands({ run }) {
+  const { classes, bands } = run.metrics.tuned;
+  if (!bands) return null;
+  return (
+    <section className="lab-card">
+      <h2>Tuned cascade bands (val set)</h2>
+      <DataTable
+        caption={`Cascade bands tuned for ${modelNames([run])[0]} on ${testSetText(run.test_set)}: the band with the best F1, against the best threshold alone. Val numbers, not a test result.`}
+        source={sourceText([run])}
+        columns={[
+          { label: "Class", text: true }, { label: "Band", text: true }, { label: "TP" }, { label: "FP" }, { label: "FN" }, { label: "F1 with the band" },
+          { label: "Best threshold alone" }, { label: "F1 with the threshold" },
+        ]}
+        rows={Object.entries(bands).map(([name, b]) => ({
+          key: name,
+          cells: [CLASS_LABELS[name], `${b.band[0]} to ${b.band[1]}`, b.tp, b.fp, b.fn, ratioCell(b.f1), classes[name].threshold, ratioCell(classes[name].f1)],
+        }))} />
+      <p className="lab-note">
+        Below the band a box is dropped, inside it the specialist decides (keep p {run.settings.specialist_keep_p}), above it the box is kept.
+        If the threshold alone gives the same F1 or more, the cascade does not help this model on this val set.
+      </p>
+    </section>
+  );
+}
 
 const AP_COLUMNS = { AP: "AP", AP50: "AP50", AP75: "AP75", AP_S: "Small", AP_M: "Medium", AP_L: "Large" };
 
@@ -64,7 +96,7 @@ function ApTable({ run }) {
   ];
   return (
     <section className="lab-card">
-      <h2>COCO AP on the {run.test_set.split} set</h2>
+      <h2>COCO AP on the {run.kind === "tune" ? "val set (used for tuning, not a test result)" : "test set"}</h2>
       <DataTable
         caption={`COCO AP of ${modelNames([run])[0]} on ${testSetText(run.test_set)}, in percent. Small is under 128² pixels, large is over 256² pixels.`}
         source={sourceText([run])}
@@ -87,13 +119,12 @@ function ApTable({ run }) {
 }
 
 function ClassTable({ run }) {
-  const { coco_ap: ap, operating_point: point, best_thresholds: best } = run.metrics;
-  const { class_thresholds: thresholds, cascade_bands: bands } = run.settings;
+  const { coco_ap: ap, operating_point: point } = run.metrics;
+  const { class_thresholds: thresholds, cascade_bands: bands } = applied(run);
   const link   = (text, name, kind) => ({ text: String(text), node: <Link to={`/lab/runs/${run.id}/errors?kind=${kind}&class_name=${name}`}>{text}</Link> });
   const counts = (row, name) => [
     row.tp, link(row.fp, name, "fp"), link(row.fn, name, "fn"), ratioCell(row.precision), ratioCell(row.recall), ratioCell(row.f1),
   ];
-  const bestCells = (name) => best[name] ? [best[name].threshold, ratioCell(best[name].f1)] : ["–", "–"];
 
   return (
     <section className="lab-card">
@@ -102,9 +133,8 @@ function ClassTable({ run }) {
         caption={`Results of ${modelNames([run])[0]} per class on ${testSetText(run.test_set)}. AP is COCO AP in percent. A box is correct from box IoU ${run.settings.match_iou}.`}
         source={sourceText([run])}
         columns={[
-          { label: "Class", text: true }, { label: "Box AP" }, { label: "Mask AP" }, { label: "Threshold" },
+          { label: "Class", text: true }, { label: "Box AP" }, { label: "Mask AP" }, { label: run.kind === "tune" ? "Tuned threshold" : "Threshold" },
           { label: "TP" }, { label: "FP" }, { label: "FN" }, { label: "Precision" }, { label: "Recall" }, { label: "F1" },
-          ...(best ? [{ label: "Best threshold" }, { label: "Best F1" }] : []),
         ]}
         rows={[
           ...Object.keys(CLASS_LABELS).map((name) => ({
@@ -112,18 +142,18 @@ function ClassTable({ run }) {
             cells: [
               link(CLASS_LABELS[name], name, "fp"), percentCell(ap.bbox.classes[name]), percentCell(ap.segm?.classes[name]),
               bands?.[name] ? `${bands[name][0]} to ${bands[name][1]} (cascade)` : thresholds[name],
-              ...counts(point.classes[name], name), ...(best ? bestCells(name) : []),
+              ...counts(point.classes[name], name),
             ],
           })),
-          { key: "all", total: true, cells: ["All", percentCell(run.box_ap), percentCell(run.mask_ap), "", ...counts(point.all, "all"), ...(best ? ["", ""] : [])] },
+          { key: "all", total: true, cells: ["All", percentCell(run.box_ap), percentCell(run.mask_ap), "", ...counts(point.all, "all")] },
         ]} />
       <p className="lab-note">
         TP, FP and FN are counted at the thresholds of this run, with box IoU {run.settings.match_iou} or more.
         Click a class, an FP or an FN to see the photos.
         {bands && " In a cascade band, the specialist decides. Above it, every box counts."}
-        {best
-          ? " The best threshold gives the highest F1 on this val set."
-          : " There is no best threshold here, because thresholds are never tuned on a test set."}
+        {run.kind === "tune"
+          ? " Each tuned threshold gives the highest F1 of its class on this val set. The cascade bands, if tuned, are in their own table."
+          : " Nothing was tuned on this test set."}
       </p>
     </section>
   );
@@ -135,7 +165,8 @@ function ThresholdChart({ run }) {
   const [name, setName] = useState("dent");
   const { thresholds, classes } = run.metrics.sweep;
   const { tp, fp, objects } = classes[name];
-  const start = run.settings.cascade_bands?.[name]?.[0] ?? run.settings.class_thresholds[name];
+  const { class_thresholds: runThresholds, cascade_bands: bands } = applied(run);
+  const start = bands?.[name]?.[0] ?? runThresholds[name];
 
   const precision = tp.map((t, i) => t + fp[i] ? t / (t + fp[i]) : null);
   const recall    = tp.map((t) => objects ? t / objects : null);
@@ -187,6 +218,7 @@ function Provenance({ run }) {
     "Test set SHA-256":    run.test_set_sha256,
     "Photos":              run.test_set.images_dir,
     "Labels":              run.test_set.labels_path,
+    ...(run.settings_from_run_id ? { "Thresholds from": <Link to={`/lab/runs/${run.settings_from_run_id}`}>tune run #{run.settings_from_run_id}</Link> } : {}),
     "Settings":            `image size ${settings.imgsz ?? "same as training"}, NMS IoU ${settings.iou}, lowest score ${settings.conf}, batch ${settings.batch}, `
                          + `max ${settings.max_det} boxes per photo, TTA ${settings.augment ? "on" : "off"}, fp16 ${settings.half ? "on" : "off"}, `
                          + `match IoU ${settings.match_iou}${settings.cascade_bands ? `, specialist keep p ${settings.specialist_keep_p}` : ""}`,

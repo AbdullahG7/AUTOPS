@@ -9,6 +9,7 @@ Raw predictions are saved in LAB_DIR/runs/{id}/predictions.json.gz, and all metr
 import gzip
 import hashlib
 import json
+import math
 import shutil
 import subprocess
 import traceback
@@ -38,13 +39,14 @@ _worker   = ThreadPoolExecutor(max_workers=1)
 _progress = {}       # run id -> {"step", "fraction"}, only for the run that executes now
 
 
-def start_run(db: DBSession, test_set: TestSet, model_version: str, settings: dict) -> EvalRun:
+def start_run(db: DBSession, test_set: TestSet, model_version: str, settings: dict, settings_from_run_id: int | None) -> EvalRun:
     run = EvalRun(
-        test_set_id     = test_set.id,
-        model_version   = model_version,
-        status          = "queued",
-        settings        = {**settings, "conf": CONF, "batch": BATCH},
-        test_set_sha256 = test_set.content_sha256,
+        test_set_id          = test_set.id,
+        model_version        = model_version,
+        status               = "queued",
+        settings             = {**settings, "conf": CONF, "batch": BATCH},
+        test_set_sha256      = test_set.content_sha256,
+        settings_from_run_id = settings_from_run_id,
     )
     db.add(run)
     db.commit()
@@ -90,7 +92,8 @@ def run_errors(run_id: int) -> dict:
     with SessionLocal() as db:
         run = db.get(EvalRun, run_id)
         predictions = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
-        return errors.find_errors(test_sets.load_truth(run.test_set_id), predictions, run.settings, run.test_set.box_only)
+        settings    = {**run.settings, **metrics.applied_thresholds(run.settings, run.metrics["tuned"])}
+        return errors.find_errors(test_sets.load_truth(run.test_set_id), predictions, settings, run.test_set.box_only)
 
 
 def _load_predictions(run_id: int, path: str, sha256: str) -> list:
@@ -123,13 +126,18 @@ def _evaluate(run_id: int) -> None:
         test_set_id = run.test_set_id
         hashes   = {image.file_name: image.sha256 for image in run.test_set.images}
 
-    bands = settings["cascade_bands"]
+    # The scores the specialists are asked about: the cascade bands of a test run, or every glass and lamp box
+    # from the lowest band end when a tune run tunes the bands.
+    if settings["tune_bands"]:
+        ask = {name: (metrics.BAND_EDGES[0], math.inf) for name in yolo.SPECIALIST_FILES}
+    else:
+        ask = settings["cascade_bands"]
     _update(
         run_id,
         status              = "running",
         started_at          = _now(),
         weights_sha256      = test_sets.file_sha256(yolo.weights_path(version)),
-        specialists_sha256  = {c: test_sets.file_sha256(yolo.weights_path(f)) for c, f in yolo.SPECIALIST_FILES.items()} if bands else None,
+        specialists_sha256  = {c: test_sets.file_sha256(yolo.weights_path(f)) for c, f in yolo.SPECIALIST_FILES.items()} if ask else None,
         ultralytics_version = ultralytics.__version__,
         git_commit          = _git_commit(),
     )
@@ -149,8 +157,8 @@ def _evaluate(run_id: int) -> None:
     truth       = test_sets.load_truth(test_set_id)
     image_ids   = {image["file_name"]: image["id"] for image in truth["images"]}
     predictions = [{**d, "image_id": image_ids[d["file_name"]]} for d in result["predictions"]]
-    if bands:
-        _add_specialist_p(run_id, predictions, bands, test_sets.test_set_dir(test_set_id) / "images" / "test")
+    if ask:
+        _add_specialist_p(run_id, predictions, ask, test_sets.test_set_dir(test_set_id) / "images" / "test")
 
     _step(run_id, "Computing the metrics")
     computed = metrics.run_metrics(truth, predictions, settings, split, box_only)
@@ -169,12 +177,12 @@ def _evaluate(run_id: int) -> None:
     )
 
 
-def _add_specialist_p(run_id: int, predictions: list, bands: dict, folder: Path) -> None:
-    """Ask the specialist about every box inside a cascade band and write its p on the box."""
+def _add_specialist_p(run_id: int, predictions: list, ranges: dict, folder: Path) -> None:
+    """Ask the specialist about every box with a score in the range of its class, and write its p on the box."""
     in_band = defaultdict(list)
     for d in predictions:
         name = yolo.CLASS_NAMES[d["category_id"] - 1]
-        if name in bands and bands[name][0] <= d["score"] < bands[name][1]:
+        if name in ranges and ranges[name][0] <= d["score"] < ranges[name][1]:
             in_band[d["file_name"]].append((name, d))
     for i, (file, boxes) in enumerate(in_band.items()):
         _step(run_id, "Asking the specialists", i / len(in_band))

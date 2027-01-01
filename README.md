@@ -80,11 +80,13 @@ Download the three models in the Admin Dashboard first.
 ### Lab
 Open `/lab` as an admin.
 
-1. **Register a test set**: a photo folder on this computer, and its labels (a COCO `.json` file, or the `.yaml` file of a YOLO-seg dataset). Every photo is checked and its SHA-256 is saved. A broken or missing photo is refused, and so is a photo that the labels do not list (for YOLO: one without a `.txt` file). Classes must have the names of the six classes above. A COCO file without any masks gives a **box-only** test set. A listed photo without any label counts as an undamaged car.
-2. **Start a run**: one model version with your settings (image size, NMS IoU, max boxes per photo, test-time augmentation, fp16, match IoU, class thresholds, cascade and its specialist keep p). Runs work in the background, one at a time.
+1. **Register a dataset** with its role: **val** (for tuning) or **test** (for testing; nothing is ever tuned on it). Pick the photo folder and its labels from the folder list (a COCO `.json` file, or the `.yaml` file of a YOLO-seg dataset). Every photo is checked and its SHA-256 is saved. A broken or missing photo is refused, and so is a photo that the labels do not list (for YOLO: one without a `.txt` file). Classes must have the names of the six classes above. A COCO file without any masks gives a **box-only** dataset. A listed photo without any label counts as an undamaged car.
+2. **Start a run**: one model version with your settings (image size, NMS IoU, max boxes per photo, test-time augmentation, fp16, match IoU). Runs work in the background, one at a time. The role of the dataset decides the kind of run:
+   - **Tune run** (val set): it finds the threshold with the best F1 for each class, and, if you tick it, the best cascade bands for glass and lamp (the specialists check every glass and lamp box from score 0.05). Its numbers are val numbers, not a test result.
+   - **Test run** (test set): it tests class thresholds and cascade bands that you type, or the tuned settings of a tune run of the same model. With a tune run, the test run uses the same detection settings, and it is refused if any of its photos (same SHA-256) was used for tuning.
 3. **Read the run**: box and mask AP, TP/FP/FN per class, a chart over all thresholds, and where the numbers come from (file hashes, settings, versions, git commit).
 4. **Look at the errors**: click a class, an FP or an FN. You see false positives, missed objects and confusions as picture tiles, with labels in blue and boxes of the model in orange. Every tile says why it is an error. Filter by class, reason, size and confidence, and click a tile for the full photo.
-5. **Compare 2 to 4 runs** on the same test set. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
+5. **Compare 2 to 4 test runs** on the same test set (tune runs are not compared). Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
 
 Each model also has its own page (`/lab/models/V3.0.8.4.226`): architecture, training settings and curves from the model file, its lab runs, your notes, and the Hugging Face link.
 

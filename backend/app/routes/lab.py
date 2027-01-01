@@ -10,7 +10,7 @@ PATCH  /api/lab/test-sets/{id} — rename a test set, or change its split while 
 DELETE /api/lab/test-sets/{id} — delete a test set without runs (the original photos stay)
 GET  /api/lab/options     — downloaded models and default settings
 GET  /api/lab/runs        — all runs, newest first
-POST /api/lab/runs        — start a run (they execute one at a time)
+POST /api/lab/runs        — start a run (they execute one at a time): a tune run on a val set, a test run on a test set
 GET  /api/lab/runs/{id}   — one run with its metrics
 DELETE /api/lab/runs/{id} — delete a finished or failed run that nothing else uses
 GET  /api/lab/runs/{id}/errors             — the errors of a run as picture tiles, page by page
@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session as DBSession, joinedload
 
 from app.database import get_db
-from app.models.lab import EvalRun, ModelNotes, ModelSettings, TestSet
+from app.models.lab import EvalRun, ModelNotes, ModelSettings, TestSet, TestSetImage
 from app.schemas.lab import (
     ComparedRun, ErrorPage, ErrorPhoto, FolderListing, LabOptions, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
     RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse, TestSetUpdate,
@@ -36,7 +36,7 @@ from app.schemas.lab import (
 from app.services import error_service, eval_service, metrics_service, model_service, test_set_service
 from app.services.auth_service import require_admin
 from app.services.yolo_service import (
-    CASCADE_BANDS, CASCADE_MODEL_VERSION, CLASS_CONF_THRESHOLDS, CLASS_NAMES, SPECIALIST_KEEP_P, is_downloaded,
+    CASCADE_BANDS, CLASS_CONF_THRESHOLDS, CLASS_NAMES, SPECIALIST_KEEP_P, is_downloaded,
     list_model_versions,
 )
 
@@ -109,10 +109,16 @@ def delete_test_set(test_set_id: int, db: DBSession = Depends(get_db)):
 
 # ── Runs ───────────────────────────────────────────────────────────────────
 
+def _kind(test_set: TestSet) -> str:
+    """A val set tunes the thresholds and bands, a test set tests them."""
+    return "tune" if test_set.split == "val" else "test"
+
+
 def _summary(run: EvalRun) -> dict:
     ap = run.metrics["coco_ap"] if run.metrics else None
     return {
         **{k: getattr(run, k) for k in ("id", "test_set_id", "model_version", "status", "error", "settings", "created_at", "finished_at")},
+        "kind":     _kind(run.test_set),
         "box_ap":   ap["bbox"]["AP"] if ap else None,
         "mask_ap":  ap["segm"]["AP"] if ap and ap["segm"] else None,   # a box-only test set has no mask AP
         "progress": eval_service.progress(run.id),
@@ -128,14 +134,17 @@ def get_options():
         "match_iou":        metrics_service.MATCH_IOU,
         "specialist_keep_p": SPECIALIST_KEEP_P,
         "class_thresholds": CLASS_CONF_THRESHOLDS,
-        "cascade_version":  CASCADE_MODEL_VERSION,
         "cascade_bands":    CASCADE_BANDS,
     }
 
 
 @router.get("/runs", response_model=List[RunSummary])
 def list_runs(db: DBSession = Depends(get_db)):
-    return [_summary(run) for run in db.query(EvalRun).order_by(EvalRun.id.desc())]
+    return [_summary(run) for run in db.query(EvalRun).options(joinedload(EvalRun.test_set)).order_by(EvalRun.id.desc())]
+
+
+# Settings of the model and the matching. A test run that uses a tune run's thresholds must use the same ones.
+DETECTION_SETTINGS = {"imgsz", "iou", "max_det", "augment", "half", "match_iou", "specialist_keep_p"}
 
 
 @router.post("/runs", response_model=RunSummary, status_code=status.HTTP_201_CREATED)
@@ -145,10 +154,52 @@ def start_run(body: RunRequest, db: DBSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Test set not found")
     if not is_downloaded(body.model_version):
         raise HTTPException(status_code=409, detail=f"Download {body.model_version} in the Admin Dashboard first")
-    settings = body.model_dump(include={
-        "imgsz", "iou", "max_det", "augment", "half", "match_iou", "specialist_keep_p", "class_thresholds", "cascade_bands",
-    })
-    return _summary(eval_service.start_run(db, test_set, body.model_version, settings))
+    detection = body.model_dump(include=DETECTION_SETTINGS)
+    source    = None
+    if _kind(test_set) == "tune":
+        if body.class_thresholds is not None or body.cascade_bands is not None or body.settings_from_run_id is not None:
+            raise HTTPException(status_code=400, detail="A tune run finds the thresholds and bands on its val set, so it takes none")
+        settings = {**detection, "tune_bands": body.tune_bands, "class_thresholds": None, "cascade_bands": None}
+    elif body.tune_bands:
+        raise HTTPException(status_code=400, detail="Bands are tuned on a val set only, never on a test set")
+    elif body.settings_from_run_id is not None:
+        if body.class_thresholds is not None or body.cascade_bands is not None:
+            raise HTTPException(status_code=400, detail="Give typed thresholds or the settings of a tune run, not both")
+        source = _tune_run_for(db, body, test_set)
+        tuned  = source.metrics["tuned"]
+        if body.use_cascade and tuned["cascade_bands"] is None:
+            raise HTTPException(status_code=400, detail=f"Tune run #{source.id} did not tune cascade bands")
+        settings = {
+            **detection, "tune_bands": False, "class_thresholds": tuned["class_thresholds"],
+            "cascade_bands": tuned["cascade_bands"] if body.use_cascade else None,
+        }
+    else:
+        if body.class_thresholds is None:
+            raise HTTPException(status_code=400, detail="Type the class thresholds, or use the settings of a tune run")
+        settings = {**detection, "tune_bands": False, "class_thresholds": body.class_thresholds, "cascade_bands": body.cascade_bands}
+    return _summary(eval_service.start_run(db, test_set, body.model_version, settings, source.id if source else None))
+
+
+def _tune_run_for(db: DBSession, body, test_set: TestSet) -> EvalRun:
+    """The tune run whose settings a test run uses, after the checks that keep the test honest."""
+    source = db.get(EvalRun, body.settings_from_run_id, options=[joinedload(EvalRun.test_set)])
+    if source is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if _kind(source.test_set) != "tune" or source.status != "done":
+        raise HTTPException(status_code=400, detail=f"Run #{source.id} is not a finished tune run")
+    if source.model_version != body.model_version:
+        raise HTTPException(status_code=400, detail=f"Tune run #{source.id} tuned {source.model_version}; its thresholds hold only for that model")
+    changed = sorted(k for k in DETECTION_SETTINGS if body.model_dump()[k] != source.settings[k])
+    if changed:
+        raise HTTPException(status_code=400, detail=f"Tune run #{source.id} was tuned with other settings ({', '.join(changed)}). Use the same ones")
+    tuned_photos = {sha for (sha,) in db.query(TestSetImage.sha256).filter(TestSetImage.test_set_id == source.test_set_id)}
+    test_photos  = {sha for (sha,) in db.query(TestSetImage.sha256).filter(TestSetImage.test_set_id == test_set.id)}
+    shared = tuned_photos & test_photos
+    if shared:
+        raise HTTPException(status_code=409, detail=(
+            f"{len(shared)} photos of this dataset were used to tune run #{source.id}. "
+            "Tuned settings can only be tested on photos they never saw"))
+    return source
 
 
 @router.get("/runs/{run_id}", response_model=RunResponse)
@@ -160,7 +211,7 @@ def get_run(run_id: int, db: DBSession = Depends(get_db)):
         **_summary(run),
         **{k: getattr(run, k) for k in (
             "test_set", "metrics", "weights_sha256", "specialists_sha256", "ultralytics_version", "git_commit",
-            "test_set_sha256", "predictions_path", "predictions_sha256", "started_at",
+            "test_set_sha256", "settings_from_run_id", "predictions_path", "predictions_sha256", "started_at",
         )},
     }
 
@@ -245,6 +296,8 @@ def compare_runs(
     runs = [found[i] for i in run_ids]
     if any(run.status != "done" for run in runs):
         raise HTTPException(status_code=409, detail="Only finished runs can be compared")
+    if any(_kind(run.test_set) == "tune" for run in runs):
+        raise HTTPException(status_code=400, detail="Only test runs can be compared: a tune run's numbers come from the photos it was tuned on")
     if len({run.test_set_id for run in runs}) > 1:
         raise HTTPException(status_code=400, detail="Only runs on the same test set can be compared")
     if len({run.settings["match_iou"] for run in runs}) > 1:
