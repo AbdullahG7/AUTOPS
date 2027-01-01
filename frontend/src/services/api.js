@@ -60,6 +60,46 @@ export async function runPlayground(file) {
 }
 
 
+// ── Lab (admin) ────────────────────────────────────────────────────────────
+
+export async function getTestSets() {
+  const { data } = await api.get("/api/lab/test-sets");
+  return data;
+}
+
+export async function registerTestSet(testSet) {
+  const { data } = await api.post("/api/lab/test-sets", testSet);
+  return data;
+}
+
+export async function getLabOptions() {
+  const { data } = await api.get("/api/lab/options");
+  return data;
+}
+
+export async function getRuns() {
+  const { data } = await api.get("/api/lab/runs");
+  return data;
+}
+
+export async function startRun(run) {
+  const { data } = await api.post("/api/lab/runs", run);
+  return data;
+}
+
+export async function getRun(runId) {
+  const { data } = await api.get(`/api/lab/runs/${runId}`);
+  return data;
+}
+
+export async function compareRuns(runIds, className, maxFp) {
+  const params = new URLSearchParams({ class_name: className, max_fp: maxFp });
+  runIds.forEach((id) => params.append("run_ids", id));
+  const { data } = await api.get(`/api/lab/compare?${params}`);
+  return data;
+}
+
+
 // ── Sessions ───────────────────────────────────────────────────────────────
 
 export async function getSessions({ skip=0, limit=20, search="", severity="", sort="date_desc" } = {}) {
