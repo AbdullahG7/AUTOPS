@@ -573,6 +573,44 @@
             { "name": "200 OK", "status": "OK", "code": 200,
               "body": "[\n  {\n    \"run_id\": 1,\n    \"threshold\": 0.5982,\n    \"tp\": 409,\n    \"fp\": 50,\n    \"fn\": 376,\n    \"precision\": 0.8911,\n    \"recall\": 0.521,\n    \"f1\": 0.6576,\n    \"recall_interval\": [\n      0.4637,\n      0.5787\n    ],\n    \"f1_interval\": [\n      0.6082,\n      0.7037\n    ],\n    \"f1_difference\": 0.0,\n    \"f1_difference_interval\": [\n      0.0,\n      0.0\n    ],\n    \"recall_by_fp\": [\n      0.1987,\n      0.1987,\n      0.2076\n    ]\n  },\n  {\n    \"run_id\": 2,\n    \"threshold\": 0.665,\n    \"tp\": 338,\n    \"fp\": 50,\n    \"fn\": 447,\n    \"precision\": 0.8711,\n    \"recall\": 0.4306,\n    \"f1\": 0.5763,\n    \"recall_interval\": [\n      0.3776,\n      0.4921\n    ],\n    \"f1_interval\": [\n      0.5246,\n      0.6322\n    ],\n    \"f1_difference\": -0.0813,\n    \"f1_difference_interval\": [\n      -0.1258,\n      -0.0282\n    ],\n    \"recall_by_fp\": [\n      0.1439,\n      0.1452,\n      0.1478\n    ]\n  }\n]" }
           ]
+        },
+        {
+          "name": "List Models",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{base_url}}/api/lab/models", "host": ["{{base_url}}"], "path": ["api","lab","models"] },
+            "description": "Admin only. All model versions in the Hugging Face repo."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "[\n  {\n    \"version\": \"V3.0.8.4.226/best.pt\",\n    \"downloaded\": true\n  },\n  {\n    \"version\": \"V1.8.0.196/best.pt\",\n    \"downloaded\": false\n  }\n]" }
+          ]
+        },
+        {
+          "name": "Get Model",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{base_url}}/api/lab/models/V3.0.8.4.226", "host": ["{{base_url}}"], "path": ["api","lab","models","V3.0.8.4.226"] },
+            "description": "Admin only. What the model file says: architecture, training settings (train_args) and curves, plus the lab runs and notes. Training numbers are Ultralytics mAP on val, as fractions. saved_epoch is the epoch in best.pt. 409: the model is not downloaded. Lists are shortened here."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "{\n  \"version\": \"V3.0.8.4.226/best.pt\",\n  \"architecture\": \"yolo26s-seg\",\n  \"task\": \"segment\",\n  \"classes\": [\n    \"dent\",\n    \"scratch\",\n    \"crack\",\n    \"glass_shatter\",\n    \"lamp_broken\",\n    \"tire_flat\"\n  ],\n  \"params_in_file\": 11438978,\n  \"params_in_use\": 10367662,\n  \"trained_at\": \"2026-12-03T22:33:03.121039+02:00\",\n  \"ultralytics_version\": \"8.4.226\",\n  \"train_args\": {\n    \"model\": \"pretrained/yolo26s-seg.pt\",\n    \"epochs\": 50,\n    \"imgsz\": 736,\n    \"batch\": 4,\n    \"optimizer\": \"SGD\"\n  },\n  \"saved_epoch\": 49,\n  \"saved_metrics\": {\n    \"box_map50\": 0.77071,\n    \"box_map50_95\": 0.60503,\n    \"mask_map50\": 0.76812,\n    \"mask_map50_95\": 0.58957,\n    \"precision\": 0.80155,\n    \"recall\": 0.72092\n  },\n  \"curves\": {\n    \"epoch\": [\n      1\n    ],\n    \"box_map50_95\": [\n      0.33143\n    ]\n  },\n  \"sha256\": \"0ac6087c...\",\n  \"hub_url\": \"https://huggingface.co/abdullahg7/AUTOPS-yolo_models/tree/main/V3.0.8.4.226\",\n  \"runs\": [],\n  \"notes\": {\n    \"notes\": \"\",\n    \"updated_at\": null\n  }\n}" }
+          ]
+        },
+        {
+          "name": "Save Model Notes",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"notes\": \"Best model so far.\"\n}" },
+            "url": { "raw": "{{base_url}}/api/lab/models/V3.0.8.4.226/notes", "host": ["{{base_url}}"], "path": ["api","lab","models","V3.0.8.4.226","notes"] },
+            "description": "Admin only. Replaces the notes of a model. At most 20000 characters."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "{\n  \"notes\": \"Best model so far.\",\n  \"updated_at\": \"2027-01-01T10:00:00Z\"\n}" }
+          ]
         }
       ]
     }

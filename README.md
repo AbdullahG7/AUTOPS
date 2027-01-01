@@ -86,8 +86,13 @@ Open `/lab` as an admin.
 4. **Look at the errors**: click a class, an FP or an FN. You see false positives, missed objects and confusions as picture tiles, with labels in blue and boxes of the model in orange. Every tile says why it is an error. Filter by class, reason, size and confidence, and click a tile for the full photo.
 5. **Compare 2 to 4 runs** on the same test set. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
 
+Each model also has its own page (`/lab/models/V3.0.8.4.226`): architecture, training settings and curves from the model file, its lab runs, your notes, and the Hugging Face link.
+
 Good to know:
 
+- The training numbers of a model (Ultralytics mAP on the val set of the training) and the COCO AP of a run are different metrics. Never compare the two.
+- Training numbers belong to the epoch that is saved in `best.pt`. Ultralytics chooses it by box and mask together.
+- `V2.8.0.196` continued from an earlier training, at image size 1024 and without mosaic. The newer two models started from pretrained weights at 736 with mosaic, so this is not a clean comparison of architectures.
 - AP comes from Ultralytics `val` and pycocotools (confidence from 0.001, batch 4), so it matches the table above: 62.7 / 57.9 for V3.0.8.4.226 on CarDD test. Detection in the app uses a stricter NMS IoU (0.45), so its AP would be a bit lower.
 - A set is `val` or `test`. Best thresholds are shown only for `val` sets, because nothing is tuned on a test set.
 - AP for small objects is not stable on CarDD test. Glass and tire have one small object each, so one box can change it by 13 points.
@@ -146,7 +151,7 @@ autops/
 │   │   │   ├── profile.py       # Username + role of each Supabase user
 │   │   │   ├── detection.py     # Sessions + detections
 │   │   │   ├── feedback.py      # User feedback
-│   │   │   ├── lab.py           # Test sets + evaluation runs
+│   │   │   ├── lab.py           # Test sets, evaluation runs, model notes
 │   │   │   └── log.py           # Activity logs
 │   │   ├── schemas/             # Pydantic schemas
 │   │   ├── routes/              # API endpoints
@@ -154,7 +159,7 @@ autops/
 │   │   │   ├── detection.py     # Damage detection
 │   │   │   ├── sessions.py      # Session management
 │   │   │   ├── playground.py    # One photo, three models (admin)
-│   │   │   ├── lab.py           # Test sets, runs, comparison (admin)
+│   │   │   ├── lab.py           # Test sets, runs, errors, comparison, models (admin)
 │   │   │   └── admin.py         # Admin dashboard
 │   │   ├── services/
 │   │   │   ├── yolo_service.py  # Inference pipeline
@@ -162,6 +167,7 @@ autops/
 │   │   │   ├── eval_service.py  # Executes evaluation runs
 │   │   │   ├── metrics_service.py   # AP, TP/FP/FN, comparison
 │   │   │   ├── error_service.py     # Errors of a run, with reasons and pictures
+│   │   │   ├── model_service.py     # What a model file says about its training
 │   │   │   ├── auth_service.py  # Checks Supabase access tokens
 │   │   │   └── storage_service.py  # Images in Supabase Storage
 │   │   ├── middleware/
@@ -197,6 +203,7 @@ autops/
 │   │   │   ├── Lab.jsx          # Runs, new run, test sets
 │   │   │   ├── RunPage.jsx      # One run
 │   │   │   ├── ErrorsPage.jsx   # Errors of one run
+│   │   │   ├── ModelPage.jsx    # One model version
 │   │   │   ├── ComparePage.jsx  # 2 to 4 runs
 │   │   │   ├── LoginPage.jsx
 │   │   │   ├── ResetPassword.jsx
@@ -320,6 +327,9 @@ Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS
 | GET | `/api/lab/runs/{id}/errors` | Errors of a run as picture tiles (admin) |
 | GET | `/api/lab/runs/{id}/photos/{image_id}` | One photo with all labels and boxes (admin) |
 | GET | `/api/lab/compare` | 2 to 4 runs at the same number of false positives (admin) |
+| GET | `/api/lab/models` | All model versions (admin) |
+| GET | `/api/lab/models/{name}` | One model: training, runs, notes (admin) |
+| PUT | `/api/lab/models/{name}/notes` | Save the notes of a model (admin) |
 | GET | `/api/sessions/` | List sessions |
 | GET | `/api/sessions/{id}` | One session, with signed image URLs |
 | POST | `/api/sessions/{id}/images/{det_id}/redetect` | Re-detect after edit |
