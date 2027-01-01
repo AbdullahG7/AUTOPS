@@ -10,7 +10,7 @@ export default function Navbar() {
   const { user, logout, isAdmin } = useAuth();
   const [menuOpen, setMenuOpen]   = useState(false);
 
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => location.pathname === path || location.pathname.startsWith(`${path}/`);
 
   const handleLogout = async () => {
     setMenuOpen(false);
@@ -25,6 +25,7 @@ export default function Navbar() {
     { path: "/history", label: "History" },
     ...(isAdmin ? [
       { path: "/playground", label: "Playground" },
+      { path: "/lab", label: "Lab" },
       { path: "/admin", label: "Admin Dashboard", admin: true },
     ] : []),
   ];
