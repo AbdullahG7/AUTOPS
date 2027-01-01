@@ -88,6 +88,14 @@ Open `/lab` as an admin.
 
 Each model also has its own page (`/lab/models/V3.0.8.4.226`): architecture, training settings and curves from the model file, its lab runs, your notes, and the Hugging Face link.
 
+**For a thesis or a report:**
+
+- **Copy LaTeX** under a table gives a `tabular` with `\hline`, a caption, and no extra package. Numbers are rounded once, from the stored value, so they are the same as on the page. The full stored values are in the `%` comments, with the run number.
+- **Save PNG** under a chart gives an image 2880 pixels wide, with a white background and the legend. It does not depend on the theme or the size of your window. Under the full photo of an error, it gives the photo in its original size, with the labels and boxes that are switched on.
+- **Copy caption** gives a short text for under the figure.
+- A model name has its run number only when two runs in the table have the same name.
+- Check the license of a dataset before you print its photos.
+
 Good to know:
 
 - The training numbers of a model (Ultralytics mAP on the val set of the training) and the COCO AP of a run are different metrics. Never compare the two.
@@ -190,6 +198,9 @@ autops/
 │   │   │   ├── ProtectedRoute.jsx
 │   │   │   ├── ModelPanel.jsx   # One model in the playground
 │   │   │   ├── LineChart.jsx    # Charts of the lab
+│   │   │   ├── DataTable.jsx    # Tables of the lab, with Copy LaTeX
+│   │   │   ├── FigureButtons.jsx # Save PNG and Copy caption
+│   │   │   ├── CopyButton.jsx
 │   │   │   ├── ErrorTile.jsx    # One error
 │   │   │   ├── PhotoDrawing.jsx # Labels and boxes on a photo
 │   │   │   ├── PhotoView.jsx    # Full photo of an error
@@ -211,6 +222,8 @@ autops/
 │   │   ├── damageClasses.js     # Class names and colors for the playground and the lab
 │   │   ├── lab.css              # Styles of the lab pages
 │   │   ├── labFormat.js         # Number formats of the lab pages
+│   │   ├── latex.js             # A table as LaTeX
+│   │   ├── figure.js            # A drawing as a PNG file
 │   │   ├── errorReasons.js      # Words for the kinds and reasons of errors
 │   │   └── services/
 │   │       ├── api.js           # Backend calls
