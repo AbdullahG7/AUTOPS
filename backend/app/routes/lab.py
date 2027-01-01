@@ -12,6 +12,9 @@ GET  /api/lab/runs/{id}   — one run with its metrics
 GET  /api/lab/runs/{id}/errors             — the errors of a run as picture tiles, page by page
 GET  /api/lab/runs/{id}/photos/{image_id}  — one full photo with all labels and boxes
 GET  /api/lab/compare     — 2 to 4 runs at the same number of false positives
+GET  /api/lab/models      — all model versions
+GET  /api/lab/models/{name}        — one model: training, lab runs and notes
+PUT  /api/lab/models/{name}/notes  — save the notes
 """
 
 from pathlib import Path
@@ -21,11 +24,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session as DBSession, joinedload
 
 from app.database import get_db
-from app.models.lab import EvalRun, TestSet
+from app.models.lab import EvalRun, ModelNotes, TestSet
 from app.schemas.lab import (
-    ComparedRun, ErrorPage, ErrorPhoto, LabOptions, RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse,
+    ComparedRun, ErrorPage, ErrorPhoto, LabOptions, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
+    RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse,
 )
-from app.services import error_service, eval_service, metrics_service, test_set_service
+from app.services import error_service, eval_service, metrics_service, model_service, test_set_service
 from app.services.auth_service import require_admin
 from app.services.yolo_service import (
     CASCADE_BANDS, CASCADE_MODEL_VERSION, CLASS_CONF_THRESHOLDS, CLASS_NAMES, is_downloaded, list_model_versions,
@@ -171,3 +175,38 @@ def compare_runs(
     matched = [eval_service.matched_boxes(r.id, r.test_set_id, r.predictions_path, r.predictions_sha256) for r in runs]
     rows    = metrics_service.compare(matched, class_name, max_fp)
     return [{"run_id": run.id, **row} for run, row in zip(runs, rows)]
+
+
+# ── Models ─────────────────────────────────────────────────────────────────
+
+def _downloaded_version(name: str) -> str:
+    """V3.0.8.4.226 -> V3.0.8.4.226/best.pt, only for a model on this computer."""
+    version = f"{name}/best.pt"
+    if not is_downloaded(version):
+        if version not in [v["version"] for v in list_model_versions()]:
+            raise HTTPException(status_code=404, detail="Model not found")
+        raise HTTPException(status_code=409, detail=f"Download {version} in the Admin Dashboard first")
+    return version
+
+
+@router.get("/models", response_model=List[ModelVersion])
+def list_models():
+    return list_model_versions()
+
+
+@router.get("/models/{name}", response_model=ModelDetails)
+def get_model(version: str = Depends(_downloaded_version), db: DBSession = Depends(get_db)):
+    runs  = db.query(EvalRun).options(joinedload(EvalRun.test_set)).filter(EvalRun.model_version == version).order_by(EvalRun.id.desc())
+    notes = db.get(ModelNotes, version)
+    return {
+        **model_service.read_model(version),
+        "runs":  [{**_summary(run), "test_set": run.test_set, "weights_sha256": run.weights_sha256} for run in runs],
+        "notes": {"notes": notes.notes if notes else "", "updated_at": notes.updated_at if notes else None},
+    }
+
+
+@router.put("/models/{name}/notes", response_model=NotesResponse)
+def save_notes(body: NotesRequest, version: str = Depends(_downloaded_version), db: DBSession = Depends(get_db)):
+    notes = db.merge(ModelNotes(model_version=version, notes=body.notes))
+    db.commit()
+    return {"notes": notes.notes, "updated_at": notes.updated_at}

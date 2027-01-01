@@ -117,6 +117,46 @@ class ComparedRun(BaseModel):
     recall_by_fp:           List[float]
 
 
+# ── Models ─────────────────────────────────────────────────────────────────
+class ModelVersion(BaseModel):
+    version:    str
+    downloaded: bool
+
+
+class ModelRun(RunSummary):
+    test_set:       TestSetResponse
+    weights_sha256: Optional[str]
+
+
+class NotesRequest(BaseModel):
+    notes: str = Field(max_length=20000)
+
+
+class NotesResponse(BaseModel):
+    notes:      str
+    updated_at: Optional[datetime]   # None: no notes yet
+
+
+class ModelDetails(BaseModel):
+    """What the model file says. The training numbers are Ultralytics mAP on val, not COCO AP."""
+    version:             str
+    architecture:        Optional[str]   # None: not written in the file
+    task:                str
+    classes:             List[str]
+    params_in_file:      int
+    params_in_use:       int
+    trained_at:          datetime
+    ultralytics_version: str
+    train_args:          dict
+    saved_epoch:         int
+    saved_metrics:       Dict[str, float]
+    curves:              Dict[str, List[float]]
+    sha256:              str
+    hub_url:             str
+    runs:                List[ModelRun]
+    notes:               NotesResponse
+
+
 # ── Errors ─────────────────────────────────────────────────────────────────
 class ErrorItem(BaseModel):
     """A label, or a box of the model (then with a score). bbox is [x, y, width, height] in photo pixels."""
