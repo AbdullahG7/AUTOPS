@@ -73,8 +73,9 @@ function ApTable({ ap, split }) {
 function ClassTable({ run }) {
   const { coco_ap: ap, operating_point: point, best_thresholds: best } = run.metrics;
   const { class_thresholds: thresholds, cascade_bands: bands } = run.settings;
-  const counts = (row) => (
-    <><td>{row.tp}</td><td>{row.fp}</td><td>{row.fn}</td><td>{ratio(row.precision)}</td><td>{ratio(row.recall)}</td><td>{ratio(row.f1)}</td></>
+  const errors = (name, kind) => `/lab/runs/${run.id}/errors?kind=${kind}&class_name=${name}`;
+  const counts = (row, name) => (
+    <><td>{row.tp}</td><td><Link to={errors(name, "fp")}>{row.fp}</Link></td><td><Link to={errors(name, "fn")}>{row.fn}</Link></td><td>{ratio(row.precision)}</td><td>{ratio(row.recall)}</td><td>{ratio(row.f1)}</td></>
   );
 
   return (
@@ -91,20 +92,21 @@ function ClassTable({ run }) {
           <tbody>
             {Object.keys(CLASS_LABELS).map((name) => (
               <tr key={name}>
-                <td className="text">{CLASS_LABELS[name]}</td>
+                <td className="text"><Link to={errors(name, "fp")}>{CLASS_LABELS[name]}</Link></td>
                 <td>{percent(ap.bbox.classes[name])}</td>
                 <td>{percent(ap.segm.classes[name])}</td>
                 <td>{bands?.[name] ? `${bands[name][0]} to ${bands[name][1]} asks the specialist` : thresholds[name]}</td>
-                {counts(point.classes[name])}
+                {counts(point.classes[name], name)}
                 {best && <td>{best[name] ? `${best[name].threshold.toFixed(2)} (F1 ${ratio(best[name].f1)})` : "–"}</td>}
               </tr>
             ))}
-            <tr className="total"><td className="text">All</td><td>{percent(run.box_ap)}</td><td>{percent(run.mask_ap)}</td><td></td>{counts(point.all)}{best && <td></td>}</tr>
+            <tr className="total"><td className="text">All</td><td>{percent(run.box_ap)}</td><td>{percent(run.mask_ap)}</td><td></td>{counts(point.all, "all")}{best && <td></td>}</tr>
           </tbody>
         </table>
       </div>
       <p className="lab-note" style={{ marginTop: "0.6rem" }}>
         TP, FP and FN are counted at the thresholds of this run, with box IoU 0.5 or more.
+        Click a class, an FP or an FN to see the photos.
         {best
           ? " The best threshold gives the highest F1 on this val set."
           : " There is no best threshold here, because thresholds are never tuned on a test set."}

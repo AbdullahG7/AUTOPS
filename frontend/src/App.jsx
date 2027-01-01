@@ -10,6 +10,7 @@ import AdminDashboard     from "./pages/AdminDashboard";
 import Playground         from "./pages/Playground";
 import Lab                from "./pages/Lab";
 import RunPage            from "./pages/RunPage";
+import ErrorsPage         from "./pages/ErrorsPage";
 import ComparePage        from "./pages/ComparePage";
 import ResetPassword      from "./pages/ResetPassword";
 
@@ -55,6 +56,7 @@ export default function App() {
 
           <Route path="/lab"             element={<ProtectedRoute adminOnly><Navbar /><Lab /></ProtectedRoute>} />
           <Route path="/lab/runs/:runId" element={<ProtectedRoute adminOnly><Navbar /><RunPage /></ProtectedRoute>} />
+          <Route path="/lab/runs/:runId/errors" element={<ProtectedRoute adminOnly><Navbar /><ErrorsPage /></ProtectedRoute>} />
           <Route path="/lab/compare"     element={<ProtectedRoute adminOnly><Navbar /><ComparePage /></ProtectedRoute>} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
