@@ -6,7 +6,9 @@ from app.routes.sessions  import router as sessions_router
 from app.routes.auth      import router as auth_router
 from app.routes.admin     import router as admin_router
 from app.routes.playground import router as playground_router
+from app.routes.lab       import router as lab_router
 from app.middleware.logging_middleware import ActivityLogMiddleware
+from app.services.eval_service import fail_interrupted_runs
 from app.services.yolo_service import load_model
 
 # ── App ────────────────────────────────────────────────────────────────────
@@ -33,6 +35,7 @@ app.include_router(detection_router)
 app.include_router(sessions_router)
 app.include_router(admin_router)
 app.include_router(playground_router)
+app.include_router(lab_router)
 
 # ── Startup ────────────────────────────────────────────────────────────────
 @app.on_event("startup")
@@ -40,6 +43,7 @@ async def startup_event():
     print("🚀 Starting AUTOPS API...")
     print("📥 Loading YOLOv8 model...")
     load_model()
+    fail_interrupted_runs()
     print("✅ API Ready!")
 
 

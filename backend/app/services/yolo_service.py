@@ -5,8 +5,11 @@ from sklearn.metrics.pairwise import cosine_similarity
 from dotenv import load_dotenv
 import torchvision.models as models
 import torchvision.transforms as transforms
+from pathlib import Path
 import numpy as np
 import base64
+import gc
+import json
 import warnings
 import torch
 import cv2
@@ -96,9 +99,13 @@ _transform    = None   # image transform for ResNet
 # Model Loading
 # ─────────────────────────────────────────────
 
+def weights_path(filename: str) -> str:
+    """Download (or reuse the cached) weights file from the Hugging Face repo."""
+    return hf_hub_download(repo_id=HF_REPO_ID, filename=filename, cache_dir=MODEL_CACHE_DIR)
+
+
 def _load_model_file(version: str) -> YOLO:
-    """Download (or reuse the cached) model file for a version and load it."""
-    path = hf_hub_download(repo_id=HF_REPO_ID, filename=version, cache_dir=MODEL_CACHE_DIR)
+    path = weights_path(version)
     warnings.filterwarnings("ignore", category=FutureWarning)
     model = YOLO(path)
     if model.task != "segment":
@@ -128,8 +135,7 @@ def load_specialists() -> dict:
 
     specialists = {}
     for class_name, filename in SPECIALIST_FILES.items():
-        path  = hf_hub_download(repo_id=HF_REPO_ID, filename=filename, cache_dir=MODEL_CACHE_DIR)
-        model = YOLO(path)
+        model = YOLO(weights_path(filename))
         if model.task != "classify":
             raise ValueError(f"{filename} is a '{model.task}' model. A specialist must be a classifier.")
         index = [i for i, n in model.names.items() if n == class_name]
@@ -364,15 +370,20 @@ def _crop_for_specialist(img: np.ndarray, bbox: list) -> np.ndarray:
     return square
 
 
+def specialist_p(class_name: str, img: np.ndarray, bbox: list) -> tuple:
+    """(p, crop): how sure the specialist is that the damage in this box is real, and the crop it judged."""
+    model, index = load_specialists()[class_name]
+    crop  = _crop_for_specialist(img, bbox)
+    probs = model.predict(crop, imgsz=SPECIALIST_IMGSZ, device=DEVICE, verbose=False)[0].probs
+    return float(probs.data[index]), crop
+
+
 def _cascade_decision(class_name: str, confidence: float, img: np.ndarray, bbox: list) -> dict:
     """Cascade verdict for a lamp_broken / glass_shatter box. p and crop are None outside the band."""
     t_low, t_high = CASCADE_BANDS[class_name]
     if not t_low <= confidence < t_high:
         return {"keep": confidence >= t_high, "p": None, "crop": None}
-    model, index = load_specialists()[class_name]
-    crop  = _crop_for_specialist(img, bbox)
-    probs = model.predict(crop, imgsz=SPECIALIST_IMGSZ, device=DEVICE, verbose=False)[0].probs
-    p     = float(probs.data[index])
+    p, crop = specialist_p(class_name, img, bbox)
     return {"keep": p >= SPECIALIST_KEEP_P, "p": p, "crop": crop}
 
 
@@ -642,6 +653,47 @@ def run_batch_inference(images_data: list) -> dict:
 
 
 # ─────────────────────────────────────────────
+# Test Sets (lab)
+# ─────────────────────────────────────────────
+
+def predict_test_set(version: str, data_yaml: Path, imgsz: int | None, conf: float, iou: float, batch: int,
+                     out_dir: Path, on_progress) -> dict:
+    """
+    Raw predictions of one model on a whole test set, through Ultralytics val.
+    val prepares the photos and masks differently from predict, and the known CarDD numbers come from val.
+    imgsz None means the image size the model was trained at.
+    """
+    model = _load_model_file(version)   # its own copy, because val changes the model
+    imgsz = imgsz or _train_imgsz(model)
+    seen  = []
+    model.add_callback("on_val_batch_end", lambda v: on_progress((v.batch_i + 1) / len(v.dataloader)))
+    model.add_callback("on_val_end",       lambda v: seen.append(v.seen))
+    model.val(
+        data      = str(data_yaml),
+        split     = "val",
+        imgsz     = imgsz,
+        batch     = batch,
+        conf      = conf,
+        iou       = iou,
+        device    = DEVICE,
+        workers   = 0,
+        save_json = True,
+        plots     = False,
+        verbose   = False,
+        project   = str(out_dir),
+        name      = "val",
+    )
+    predictions = json.loads((out_dir / "val" / "predictions.json").read_text("utf-8"))
+    return {"predictions": predictions, "imgsz": imgsz, "images_read": seen[0]}
+
+
+def free_gpu_memory() -> None:
+    """Give the memory of a finished val back. The models for detection stay loaded."""
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+# ─────────────────────────────────────────────
 # Helpers
 # ─────────────────────────────────────────────
 
@@ -735,7 +787,7 @@ def list_model_versions() -> list[dict]:
 
 
 def download_model_version(version: str) -> None:
-    hf_hub_download(repo_id=HF_REPO_ID, filename=version, cache_dir=MODEL_CACHE_DIR)
+    weights_path(version)
 
 
 def switch_model_version(version: str) -> None:
