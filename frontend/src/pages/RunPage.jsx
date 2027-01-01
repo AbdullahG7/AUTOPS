@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import DataTable from "../components/DataTable";
 import LineChart from "../components/LineChart";
 import { getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { errorText, percent, ratio, runName, shortVersion } from "../labFormat";
+import { errorText, modelNames, percentCell, ratio, ratioCell, runName, shortVersion, sourceText, testSetText } from "../labFormat";
 import "../lab.css";
 
 export default function RunPage() {
@@ -32,7 +33,7 @@ export default function RunPage() {
           {!finished && <p role="status" className="lab-note">{run.progress ? `${run.progress.step} ${Math.round(100 * run.progress.fraction)}%` : "Waiting for the runs before it"}</p>}
           {run.metrics && (
             <>
-              <ApTable ap={run.metrics.coco_ap} split={run.test_set.split} />
+              <ApTable run={run} />
               <ClassTable run={run} />
               <ThresholdChart run={run} />
             </>
@@ -48,21 +49,19 @@ export default function RunPage() {
 
 const AP_COLUMNS = { AP: "AP", AP50: "AP50", AP75: "AP75", AP_S: "Small", AP_M: "Medium", AP_L: "Large" };
 
-function ApTable({ ap, split }) {
+function ApTable({ run }) {
+  const { bbox, segm } = run.metrics.coco_ap;
   return (
     <section className="lab-card">
-      <h2>COCO AP on the {split} set</h2>
-      <div className="lab-scroll">
-        <table className="lab-table">
-          <thead><tr><th className="text"></th>{Object.values(AP_COLUMNS).map((label) => <th key={label}>{label}</th>)}</tr></thead>
-          <tbody>
-            {[["Box", ap.bbox], ["Mask", ap.segm]].map(([label, row]) => (
-              <tr key={label}><td className="text">{label}</td>{Object.keys(AP_COLUMNS).map((key) => <td key={key}>{percent(row[key])}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="lab-note" style={{ marginTop: "0.6rem" }}>
+      <h2>COCO AP on the {run.test_set.split} set</h2>
+      <DataTable
+        caption={`COCO AP of ${modelNames([run])[0]} on ${testSetText(run.test_set)}, in percent. Small is under 128² pixels, large is over 256² pixels.`}
+        source={sourceText([run])}
+        columns={[{ label: "", text: true }, ...Object.values(AP_COLUMNS).map((label) => ({ label }))]}
+        rows={[["Box", bbox], ["Mask", segm]].map(([label, ap]) => ({
+          key: label, cells: [label, ...Object.keys(AP_COLUMNS).map((key) => percentCell(ap[key]))],
+        }))} />
+      <p className="lab-note">
         From pycocotools, in percent. Small is under 128² pixels, large is over 256² pixels (CarDD sizes).
         Do not compare with the numbers of an Ultralytics training log.
       </p>
@@ -73,40 +72,38 @@ function ApTable({ ap, split }) {
 function ClassTable({ run }) {
   const { coco_ap: ap, operating_point: point, best_thresholds: best } = run.metrics;
   const { class_thresholds: thresholds, cascade_bands: bands } = run.settings;
-  const errors = (name, kind) => `/lab/runs/${run.id}/errors?kind=${kind}&class_name=${name}`;
-  const counts = (row, name) => (
-    <><td>{row.tp}</td><td><Link to={errors(name, "fp")}>{row.fp}</Link></td><td><Link to={errors(name, "fn")}>{row.fn}</Link></td><td>{ratio(row.precision)}</td><td>{ratio(row.recall)}</td><td>{ratio(row.f1)}</td></>
-  );
+  const link   = (text, name, kind) => ({ text: String(text), node: <Link to={`/lab/runs/${run.id}/errors?kind=${kind}&class_name=${name}`}>{text}</Link> });
+  const counts = (row, name) => [
+    row.tp, link(row.fp, name, "fp"), link(row.fn, name, "fn"), ratioCell(row.precision), ratioCell(row.recall), ratioCell(row.f1),
+  ];
+  const bestCells = (name) => best[name] ? [best[name].threshold, ratioCell(best[name].f1)] : ["–", "–"];
 
   return (
     <section className="lab-card">
       <h2>Per class</h2>
-      <div className="lab-scroll">
-        <table className="lab-table">
-          <thead>
-            <tr>
-              <th className="text">Class</th><th>Box AP</th><th>Mask AP</th><th>Threshold</th>
-              <th>TP</th><th>FP</th><th>FN</th><th>Precision</th><th>Recall</th><th>F1</th>{best && <th>Best threshold</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {Object.keys(CLASS_LABELS).map((name) => (
-              <tr key={name}>
-                <td className="text"><Link to={errors(name, "fp")}>{CLASS_LABELS[name]}</Link></td>
-                <td>{percent(ap.bbox.classes[name])}</td>
-                <td>{percent(ap.segm.classes[name])}</td>
-                <td>{bands?.[name] ? `${bands[name][0]} to ${bands[name][1]} asks the specialist` : thresholds[name]}</td>
-                {counts(point.classes[name], name)}
-                {best && <td>{best[name] ? `${best[name].threshold.toFixed(2)} (F1 ${ratio(best[name].f1)})` : "–"}</td>}
-              </tr>
-            ))}
-            <tr className="total"><td className="text">All</td><td>{percent(run.box_ap)}</td><td>{percent(run.mask_ap)}</td><td></td>{counts(point.all, "all")}{best && <td></td>}</tr>
-          </tbody>
-        </table>
-      </div>
-      <p className="lab-note" style={{ marginTop: "0.6rem" }}>
+      <DataTable
+        caption={`Results of ${modelNames([run])[0]} per class on ${testSetText(run.test_set)}. AP is COCO AP in percent. A box is correct from box IoU 0.5.`}
+        source={sourceText([run])}
+        columns={[
+          { label: "Class", text: true }, { label: "Box AP" }, { label: "Mask AP" }, { label: "Threshold" },
+          { label: "TP" }, { label: "FP" }, { label: "FN" }, { label: "Precision" }, { label: "Recall" }, { label: "F1" },
+          ...(best ? [{ label: "Best threshold" }, { label: "Best F1" }] : []),
+        ]}
+        rows={[
+          ...Object.keys(CLASS_LABELS).map((name) => ({
+            key: name,
+            cells: [
+              link(CLASS_LABELS[name], name, "fp"), percentCell(ap.bbox.classes[name]), percentCell(ap.segm.classes[name]),
+              bands?.[name] ? `${bands[name][0]} to ${bands[name][1]} (cascade)` : thresholds[name],
+              ...counts(point.classes[name], name), ...(best ? bestCells(name) : []),
+            ],
+          })),
+          { key: "all", total: true, cells: ["All", percentCell(run.box_ap), percentCell(run.mask_ap), "", ...counts(point.all, "all"), ...(best ? ["", ""] : [])] },
+        ]} />
+      <p className="lab-note">
         TP, FP and FN are counted at the thresholds of this run, with box IoU 0.5 or more.
         Click a class, an FP or an FN to see the photos.
+        {bands && " In a cascade band, the specialist decides. Above it, every box counts."}
         {best
           ? " The best threshold gives the highest F1 on this val set."
           : " There is no best threshold here, because thresholds are never tuned on a test set."}
@@ -138,6 +135,8 @@ function ThresholdChart({ run }) {
         </label>
       </div>
       <LineChart x={thresholds} xLabel="Threshold" formatX={(v) => v.toFixed(2)} marker={{ x: start, label: "this run" }}
+        file={`thresholds_${name}_run_${run.id}.png`}
+        caption={`Precision, recall and F1 of ${modelNames([run])[0]} for ${CLASS_LABELS[name]} by threshold, on ${testSetText(run.test_set)}. The dashed line is the lowest score that this run shows (${start}).`}
         series={[
           { name: "Precision", color: "var(--series-1)", values: precision },
           { name: "Recall",    color: "var(--series-2)", values: recall },

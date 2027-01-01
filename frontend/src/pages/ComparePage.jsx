@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import DataTable from "../components/DataTable";
 import LineChart from "../components/LineChart";
 import { compareRuns, getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { errorText, interval, percent, ratio, runName, signed } from "../labFormat";
+import { errorText, interval, modelNames, percentCell, ratio, ratioCell, runName, signed, sourceText, testSetText } from "../labFormat";
 import "../lab.css";
 
 const MAX_FP = 300;   // the backend's recall curve ends here
@@ -61,67 +62,118 @@ export default function ComparePage() {
       </section>
 
       {runs && result && (
-        <div style={{ opacity: waiting ? 0.5 : 1 }}>
-          <ComparedTable runs={runs} rows={result.rows} />
-          <RecallChart runs={runs} rows={result.rows} maxFp={result.maxFp} />
-        </div>
+        <>
+          <div style={{ opacity: waiting ? 0.5 : 1 }}>
+            <ComparedTables runs={runs} result={result} />
+            <RecallChart runs={runs} result={result} />
+          </div>
+          <ApTables runs={runs} />
+        </>
       )}
     </main>
   );
 }
 
-function ComparedTable({ runs, rows }) {
+const classText = (className) => className === "all" ? "all classes" : CLASS_LABELS[className];
+
+// The name of a run, with its color and a link on the page.
+function nameCells(runs) {
+  return modelNames(runs).map((text, i) => ({
+    text,
+    node: <><i className="chart-key" style={{ background: COLORS[i] }} /><Link to={`/lab/runs/${runs[i].id}`}>{runName(runs[i])}</Link></>,
+  }));
+}
+
+function ComparedTables({ runs, result }) {
+  const { rows, className, maxFp } = result;
+  const names   = nameCells(runs);
+  const source  = sourceText(runs);
+  const where   = `${classText(className)} on ${testSetText(runs[0].test_set)}`;
+  const first   = modelNames(runs)[0];
   const verdict = ([low, high]) => low > 0 ? "better" : high < 0 ? "worse" : "too close to tell";
+  const range   = (value, format) => ({ value, format: (v) => interval(v, format) });
   return (
     <section className="lab-card">
       <h2>At the same number of false positives</h2>
-      <div className="lab-scroll">
-        <table className="lab-table">
-          <thead>
-            <tr>
-              <th className="text">Run</th><th>Threshold</th><th>TP</th><th>FP</th><th>FN</th><th>Precision</th>
-              <th>Recall</th><th>95% interval</th><th>F1</th><th>95% interval</th><th>F1 to the first run</th><th>95% interval</th><th className="text"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={row.run_id}>
-                <td className="text"><i className="chart-key" style={{ background: COLORS[i] }} /><Link to={`/lab/runs/${row.run_id}`}>{runName(runs[i])}</Link></td>
-                <td>{ratio(row.threshold)}</td><td>{row.tp}</td><td>{row.fp}</td><td>{row.fn}</td><td>{ratio(row.precision)}</td>
-                <td>{ratio(row.recall)}</td><td>{interval(row.recall_interval)}</td>
-                <td>{ratio(row.f1)}</td><td>{interval(row.f1_interval)}</td>
-                {i === 0 ? <><td>–</td><td>–</td><td className="text">reference</td></> : (
-                  <><td>{signed(row.f1_difference)}</td><td>{interval(row.f1_difference_interval, signed)}</td><td className="text">{verdict(row.f1_difference_interval)}</td></>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="lab-note" style={{ marginTop: "0.6rem" }}>
+      <DataTable
+        caption={`Comparison at no more than ${maxFp} false positives, for ${where}.`}
+        source={source}
+        columns={[
+          { label: "Run", latex: "Model", text: true }, { label: "Threshold" }, { label: "TP" }, { label: "FP" }, { label: "FN" },
+          { label: "Precision" }, { label: "Recall" }, { label: "F1" },
+        ]}
+        rows={rows.map((row, i) => ({
+          key: row.run_id, note: `run ${row.run_id}`,
+          cells: [names[i], ratioCell(row.threshold), row.tp, row.fp, row.fn, ratioCell(row.precision), ratioCell(row.recall), ratioCell(row.f1)],
+        }))} />
+
+      <h2 style={{ marginTop: "1.2rem" }}>How sure this is (95% intervals)</h2>
+      <DataTable
+        caption={`95% intervals at no more than ${maxFp} false positives, for ${where}. The difference is to ${first}. They come from drawing the photos again 1000 times.`}
+        source={source}
+        columns={[
+          { label: "Run", latex: "Model", text: true }, { label: "Recall" }, { label: "F1" }, { label: "F1 difference" }, { label: "Interval of the difference" }, { label: "Verdict", text: true },
+        ]}
+        rows={rows.map((row, i) => ({
+          key: row.run_id, note: `run ${row.run_id}`,
+          cells: [
+            names[i], range(row.recall_interval, ratio), range(row.f1_interval, ratio),
+            ...(i === 0 ? ["–", "–", "reference"] : [{ value: row.f1_difference, format: signed }, range(row.f1_difference_interval, signed), verdict(row.f1_difference_interval)]),
+          ],
+        }))} />
+      <p className="lab-note">
         The intervals come from drawing the photos again 1000 times. When the interval of the difference contains 0,
         this test set is too small to tell the two runs apart.
       </p>
-
-      <h2 style={{ marginTop: "1.2rem" }}>COCO AP, all classes</h2>
-      <div className="lab-scroll">
-        <table className="lab-table">
-          <thead><tr><th className="text">Run</th><th>Box AP</th><th>Mask AP</th></tr></thead>
-          <tbody>{runs.map((run) => <tr key={run.id}><td className="text">{runName(run)}</td><td>{percent(run.box_ap)}</td><td>{percent(run.mask_ap)}</td></tr>)}</tbody>
-        </table>
-      </div>
     </section>
   );
 }
 
-function RecallChart({ runs, rows, maxFp }) {
+// ── AP, which does not depend on the filters ───────────────────────────────
+
+function ApTables({ runs }) {
+  const names  = nameCells(runs);
+  const source = sourceText(runs);
+  const where  = testSetText(runs[0].test_set);
+  const perClass = (type, label, total) => (
+    <>
+      <h2 style={{ marginTop: "1.2rem" }}>{label} AP per class</h2>
+      <DataTable
+        caption={`${label} AP per class on ${where}. This is COCO AP in percent.`}
+        source={source}
+        columns={[{ label: "Class", text: true }, ...names.map((name) => ({ label: name.text }))]}
+        rows={[
+          ...Object.keys(CLASS_LABELS).map((c) => ({ key: c, cells: [CLASS_LABELS[c], ...runs.map((run) => percentCell(run.metrics.coco_ap[type].classes[c]))] })),
+          { key: "all", total: true, cells: ["All", ...runs.map((run) => percentCell(run[total]))] },
+        ]} />
+    </>
+  );
+  return (
+    <section className="lab-card">
+      <h2>COCO AP, all classes</h2>
+      <DataTable
+        caption={`COCO AP on ${where}, in percent. Higher is better.`}
+        source={source}
+        columns={[{ label: "Run", latex: "Model", text: true }, { label: "Box AP" }, { label: "Mask AP" }]}
+        rows={runs.map((run, i) => ({ key: run.id, note: `run ${run.id}`, cells: [names[i], percentCell(run.box_ap), percentCell(run.mask_ap)] }))} />
+      {perClass("bbox", "Box", "box_ap")}
+      {perClass("segm", "Mask", "mask_ap")}
+    </section>
+  );
+}
+
+function RecallChart({ runs, result }) {
+  const { rows, className, maxFp } = result;
+  const names  = modelNames(runs);
   const end    = Math.min(Math.max(2 * maxFp, 20), MAX_FP);   // keeps the chosen point near the middle
   const x      = Array.from({ length: end + 1 }, (_, i) => i);
-  const series = rows.map((row, i) => ({ name: runName(runs[i]), color: COLORS[i], values: row.recall_by_fp }));
+  const series = rows.map((row, i) => ({ name: names[i], color: COLORS[i], values: row.recall_by_fp }));
   return (
     <section className="lab-card">
       <h2>Recall by false positives</h2>
-      <LineChart x={x} xLabel="False positives" formatX={String} marker={{ x: maxFp, label: "chosen" }} series={series} />
+      <LineChart x={x} xLabel="False positives" formatX={String} marker={{ x: maxFp, label: "chosen" }} series={series}
+        file={`recall_${className}_runs_${runs.map((run) => run.id).join("_")}.png`}
+        caption={`Recall by number of false positives, for ${classText(className)} on ${testSetText(runs[0].test_set)}. The dashed line is at ${maxFp} false positives.`} />
       <details>
         <summary>Show as a table</summary>
         <div className="lab-scroll" style={{ maxHeight: "320px", overflowY: "auto" }}>

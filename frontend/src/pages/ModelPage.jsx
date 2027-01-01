@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import DataTable from "../components/DataTable";
 import LineChart from "../components/LineChart";
 import { getModel, saveModelNotes } from "../services/api";
-import { errorText, percent, ratio } from "../labFormat";
+import { errorText, modelNames, percentCell, ratio } from "../labFormat";
 import "../lab.css";
 
 export default function ModelPage() {
@@ -23,8 +24,8 @@ export default function ModelPage() {
           <p className="lab-note"><a href={model.hub_url} target="_blank" rel="noreferrer">Open on Hugging Face</a></p>
           <About model={model} />
           <Training model={model} />
-          <Curves model={model} />
-          <ModelRuns runs={model.runs} sha256={model.sha256} />
+          <Curves name={name} model={model} />
+          <ModelRuns name={name} runs={model.runs} sha256={model.sha256} />
           <Notes name={name} saved={model.notes} />
         </>
       )}
@@ -100,23 +101,24 @@ const CURVES = {
 };
 const SAVED = { box_map50: "Box mAP50", box_map50_95: "Box mAP50-95", mask_map50: "Mask mAP50", mask_map50_95: "Mask mAP50-95", precision: "Box precision", recall: "Box recall" };
 
-function Curves({ model }) {
+function Curves({ name, model }) {
   const { curves, saved_metrics: saved } = model;
   const columns = Object.keys(SAVED).filter((key) => key in saved);
   const series  = Object.entries(CURVES).filter(([key]) => key in curves).map(([key, [label, color]]) => ({ name: label, color, values: curves[key] }));
   return (
     <section className="lab-card">
       <h2>Training result on the val set (Ultralytics mAP)</h2>
-      <div className="lab-scroll">
-        <table className="lab-table">
-          <thead><tr><th>Saved epoch</th>{columns.map((key) => <th key={key}>{SAVED[key]}</th>)}</tr></thead>
-          <tbody><tr><td>{model.saved_epoch}</td>{columns.map((key) => <td key={key}>{percent(saved[key])}</td>)}</tr></tbody>
-        </table>
-      </div>
-      <p className="lab-note" style={{ margin: "0.6rem 0 1rem" }}>
+      <DataTable
+        caption={`Training result of ${name} on the val set of the training, in percent. This is Ultralytics mAP, not COCO AP.`}
+        source={`AUTOPS lab, model file ${model.version}, SHA-256 ${model.sha256}`}
+        columns={[{ label: "Saved epoch" }, ...columns.map((key) => ({ label: SAVED[key] }))]}
+        rows={[{ key: "saved", cells: [model.saved_epoch, ...columns.map((key) => percentCell(saved[key]))] }]} />
+      <p className="lab-note" style={{ marginBottom: "1rem" }}>
         In percent, from the val set of the training. This is another metric than the COCO AP of a lab run, so never compare the two.
       </p>
-      <LineChart x={curves.epoch} xLabel="Epoch" formatX={String} marker={{ x: model.saved_epoch, label: "saved" }} series={series} />
+      <LineChart x={curves.epoch} xLabel="Epoch" formatX={String} marker={{ x: model.saved_epoch, label: "saved" }} series={series}
+        file={`training_${name}.png`}
+        caption={`Training curves of ${name} on the val set of the training (Ultralytics). The dashed line is the epoch in the model file (${model.saved_epoch}).`} />
       <details>
         <summary>Show as a table</summary>
         <div className="lab-scroll" style={{ maxHeight: "320px", overflowY: "auto" }}>
@@ -132,29 +134,29 @@ function Curves({ model }) {
 
 // ── Lab runs ───────────────────────────────────────────────────────────────
 
-function ModelRuns({ runs, sha256 }) {
+function ModelRuns({ name, runs, sha256 }) {
+  const names = modelNames(runs);
   return (
     <section className="lab-card">
       <h2>Lab runs (COCO AP)</h2>
       {runs.length === 0 ? <p className="lab-note">No runs yet. Start one in the lab.</p> : (
-        <div className="lab-scroll">
-          <table className="lab-table">
-            <thead><tr><th className="text">Run</th><th className="text">Test set</th><th className="text">Split</th><th>Box AP</th><th>Mask AP</th><th className="text">Status</th><th className="text">Started</th></tr></thead>
-            <tbody>
-              {runs.map((run) => (
-                <tr key={run.id}>
-                  <td className="text"><Link to={`/lab/runs/${run.id}`}>#{run.id}{run.settings.cascade_bands && " + cascade"}</Link></td>
-                  <td className="text">{run.test_set.name}</td>
-                  <td className="text">{run.test_set.split}</td>
-                  <td>{percent(run.box_ap)}</td>
-                  <td>{percent(run.mask_ap)}</td>
-                  <td className="text">{run.status}{run.weights_sha256 && run.weights_sha256 !== sha256 && ", with another model file"}</td>
-                  <td className="text">{new Date(run.created_at).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption={`COCO AP of ${name} in percent, per test set.`}
+          source={`AUTOPS lab, model file ${name}/best.pt, SHA-256 ${sha256}`}
+          columns={[
+            { label: "Run", latex: "Model", text: true }, { label: "Test set", text: true }, { label: "Split", text: true },
+            { label: "Box AP" }, { label: "Mask AP" }, { label: "Status", text: true, pageOnly: true }, { label: "Started", text: true, pageOnly: true },
+          ]}
+          rows={runs.map((run, i) => ({
+            key: run.id, note: `run ${run.id}`, pageOnly: run.status !== "done",
+            cells: [
+              { text: names[i], node: <Link to={`/lab/runs/${run.id}`}>#{run.id}{run.settings.cascade_bands && " + cascade"}</Link> },
+              run.test_set.name, run.test_set.split,
+              percentCell(run.box_ap), percentCell(run.mask_ap),
+              run.status + (run.weights_sha256 && run.weights_sha256 !== sha256 ? ", with another model file" : ""),
+              new Date(run.created_at).toLocaleString(),
+            ],
+          }))} />
       )}
     </section>
   );
