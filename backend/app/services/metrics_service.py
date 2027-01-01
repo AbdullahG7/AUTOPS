@@ -58,6 +58,8 @@ def coco_ap(truth: dict, predictions: list, iou_type: str) -> dict:
     """Box ("bbox") or mask ("segm") AP as fractions. None: no labelled object in that class or size."""
     if iou_type == "segm" and not all("segmentation" in a for a in truth["annotations"]):
         raise ValueError("This is a box-only test set: its labels have no masks, so mask metrics do not exist")
+    if iou_type == "segm":   # with a bbox, pycocotools takes the area of the box as the size of the mask
+        predictions = [{k: v for k, v in d.items() if k != "bbox"} for d in predictions]
     precision = _precision(truth, predictions, iou_type)
     per_class = {name: _ap(precision[:, :, [i]]) for i, name in enumerate(CLASS_NAMES)}
     labelled  = [name for name in CLASS_NAMES if per_class[name]["AP"] is not None]
