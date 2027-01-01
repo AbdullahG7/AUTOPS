@@ -5,6 +5,7 @@ from app.routes.detection import router as detection_router
 from app.routes.sessions  import router as sessions_router
 from app.routes.auth      import router as auth_router
 from app.routes.admin     import router as admin_router
+from app.routes.playground import router as playground_router
 from app.middleware.logging_middleware import ActivityLogMiddleware
 from app.services.yolo_service import load_model
 
@@ -31,6 +32,7 @@ app.include_router(auth_router)
 app.include_router(detection_router)
 app.include_router(sessions_router)
 app.include_router(admin_router)
+app.include_router(playground_router)
 
 # ── Startup ────────────────────────────────────────────────────────────────
 @app.on_event("startup")

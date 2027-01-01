@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 import torchvision.models as models
 import torchvision.transforms as transforms
 import numpy as np
+import base64
 import warnings
 import torch
 import cv2
@@ -77,6 +78,12 @@ SPECIALIST_FILES = {
 SPECIALIST_IMGSZ  = 224
 SPECIALIST_MARGIN = 0.2    # context added on each side of the box
 SPECIALIST_KEEP_P = 0.5
+
+# ── Playground ────────────────────────────────
+# Models shown side by side. Each runs once at PLAYGROUND_CONF (the bottom of the lowest
+# cascade band). The page then filters the raw boxes, so moving a slider runs no model.
+PLAYGROUND_VERSIONS = ["V3.0.8.4.226/best.pt", "V2.8.4.226/best.pt", "V2.8.0.196/best.pt"]
+PLAYGROUND_CONF     = min(t_low for t_low, _ in CASCADE_BANDS.values())
 
 # ── Singleton model instances ─────────────────
 _damage_models = {}    # version -> YOLO (our fine-tuned CarDD models)
@@ -380,6 +387,13 @@ def _keep_detection(version: str, class_name: str, confidence: float, img: np.nd
 # Core Inference
 # ─────────────────────────────────────────────
 
+def _decode_photo(image_bytes: bytes, filename: str) -> np.ndarray:
+    img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError(f"Could not decode image: {filename}")
+    return img
+
+
 def _predict(version: str, img: np.ndarray, conf: float):
     """Run one damage model on one photo, at the image size it was trained at."""
     model = load_damage_model(version)
@@ -411,12 +425,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
     1. Run damage detection
     2. Calculate severity scores
     """
-    # Decode image
-    np_arr = np.frombuffer(image_bytes, np.uint8)
-    img    = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-
-    if img is None:
-        raise ValueError(f"Could not decode image: {filename}")
+    img = _decode_photo(image_bytes, filename)
 
     # ── Stage 2: Damage Detection ──────────────
     version = MODEL_VERSION
@@ -501,6 +510,57 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
         "annotated_jpeg":   _encode_image(img),
         "overall_severity": overall_severity
     }
+
+
+def run_playground(image_bytes: bytes, filename: str) -> dict:
+    """Raw boxes of every playground model on one photo, plus the settings the page filters them with."""
+    img = _decode_photo(image_bytes, filename)
+    return {
+        "width":             img.shape[1],
+        "height":            img.shape[0],
+        "min_conf":          PLAYGROUND_CONF,
+        "class_thresholds":  CLASS_CONF_THRESHOLDS,
+        "cascade_bands":     CASCADE_BANDS,
+        "specialist_keep_p": SPECIALIST_KEEP_P,
+        "models":            [_raw_detections(version, img) for version in PLAYGROUND_VERSIONS],
+    }
+
+
+def _raw_detections(version: str, img: np.ndarray) -> dict:
+    """All boxes of one model above PLAYGROUND_CONF, with mask outlines and cascade verdicts."""
+    results = _predict(version, img, PLAYGROUND_CONF)
+    cascade = _cascade_active(version)
+
+    detections = []
+    for i, box in enumerate(results.boxes):
+        class_name = CLASS_NAMES[int(box.cls)]
+        confidence = float(box.conf)
+        bbox       = box.xyxy[0].tolist()
+        verdict    = None
+        if cascade and class_name in CASCADE_BANDS:
+            verdict = _cascade_decision(class_name, confidence, img, bbox)
+            if verdict["crop"] is not None:
+                verdict["crop"] = _specialist_view(verdict["crop"])
+        detections.append({
+            "class_name": class_name,
+            "confidence": confidence,   # not rounded: the page compares it with the thresholds
+            "bbox":       bbox,
+            "outlines":   [c.reshape(-1, 2).tolist() for c in _mask_contours(_photo_mask(results.masks.data[i], img.shape))],
+            "cascade":    verdict,
+        })
+
+    return {
+        "version":    version,
+        "imgsz":      _train_imgsz(load_damage_model(version)),
+        "cascade":    cascade,
+        "detections": detections,
+    }
+
+
+def _specialist_view(crop: np.ndarray) -> str:
+    """The judged crop at the specialist's input size, as a data URL for the page."""
+    small = cv2.resize(crop, (SPECIALIST_IMGSZ, SPECIALIST_IMGSZ), interpolation=cv2.INTER_AREA)
+    return "data:image/jpeg;base64," + base64.b64encode(_encode_image(small)).decode()
 
 
 def run_batch_inference(images_data: list) -> dict:
@@ -657,6 +717,10 @@ def get_active_version() -> str:
     return MODEL_VERSION
 
 
+def is_downloaded(version: str) -> bool:
+    return isinstance(try_to_load_from_cache(HF_REPO_ID, version, cache_dir=MODEL_CACHE_DIR), str)
+
+
 def list_model_versions() -> list[dict]:
     """All model versions in the Hugging Face repo, newest first, with download status."""
     files    = list_repo_files(HF_REPO_ID)
@@ -664,7 +728,7 @@ def list_model_versions() -> list[dict]:
     return [
         {
             "version":    v,
-            "downloaded": isinstance(try_to_load_from_cache(HF_REPO_ID, v, cache_dir=MODEL_CACHE_DIR), str),
+            "downloaded": is_downloaded(v),
         }
         for v in versions
     ]

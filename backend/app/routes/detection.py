@@ -20,13 +20,18 @@ MAX_FILE_SIZE_MB   = int(os.getenv("MAX_FILE_SIZE_MB", 10))
 router = APIRouter(prefix="/api/detect", tags=["Detection"])
 
 
-def validate_file(file: UploadFile):
+def read_photo(file: UploadFile) -> bytes:
+    """Read an uploaded photo. Refuses a wrong file type or a file that is too big."""
     ext = file.filename.split(".")[-1].lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
             detail=f"File type .{ext} not allowed. Allowed: {ALLOWED_EXTENSIONS}"
         )
+    image_bytes = file.file.read()
+    if len(image_bytes) > MAX_FILE_SIZE_MB * 1024 * 1024:
+        raise HTTPException(status_code=400, detail=f"{file.filename} exceeds {MAX_FILE_SIZE_MB}MB limit")
+    return image_bytes
 
 
 @router.post("/", response_model=BatchDetectionResponse)
@@ -44,14 +49,7 @@ def detect_damage(
         raise HTTPException(status_code=400, detail="session_name is required")
 
     # ── Read + validate ────────────────────────────────────────────────────
-    images_data = []
-    for file in files:
-        validate_file(file)
-        image_bytes = file.file.read()
-        size_mb = len(image_bytes) / (1024 * 1024)
-        if size_mb > MAX_FILE_SIZE_MB:
-            raise HTTPException(status_code=400, detail=f"{file.filename} exceeds {MAX_FILE_SIZE_MB}MB limit")
-        images_data.append({"filename": file.filename, "bytes": image_bytes})
+    images_data = [{"filename": file.filename, "bytes": read_photo(file)} for file in files]
 
     # ── Run YOLO ───────────────────────────────────────────────────────────
     batch_result = run_batch_inference(images_data)
