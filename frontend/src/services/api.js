@@ -92,6 +92,16 @@ export async function getRun(runId) {
   return data;
 }
 
+export async function getErrors(runId, query) {
+  const { data } = await api.get(`/api/lab/runs/${runId}/errors?${query}`);
+  return data;
+}
+
+export async function getErrorPhoto(runId, imageId) {
+  const { data } = await api.get(`/api/lab/runs/${runId}/photos/${imageId}`);
+  return data;
+}
+
 export async function compareRuns(runIds, className, maxFp) {
   const params = new URLSearchParams({ class_name: className, max_fp: maxFp });
   runIds.forEach((id) => params.append("run_ids", id));

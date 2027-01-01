@@ -38,3 +38,35 @@
 .chart-key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 0.4rem; }
 .chart-tip { position: absolute; top: 8px; pointer-events: none; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.6rem; font-size: 0.78rem; line-height: 1.6; white-space: nowrap; }
 .chart-tip span { color: var(--text-secondary); }
+
+/* Error pages. The two drawing colors lie on photos, so they are the same in both themes. */
+:root { --drawn-label: #3ea6ff; --drawn-box: #ff9d2e; }
+.drawing { display: block; width: 100%; height: auto; border-radius: 8px; }
+.drawn-edge { stroke: rgba(0, 0, 0, 0.55); }
+.drawn-label .drawn-line, .drawn-label .drawn-mask { stroke: var(--drawn-label); }
+.drawn-box .drawn-line, .drawn-box .drawn-mask { stroke: var(--drawn-box); }
+.drawn-box .drawn-line { stroke-dasharray: 8 5; }
+.drawn-label .drawn-mask { fill: var(--drawn-label); fill-opacity: 0.18; }
+.drawn-box .drawn-mask { fill: var(--drawn-box); fill-opacity: 0.18; }
+.drawn-key { display: inline-block; width: 24px; vertical-align: middle; margin-right: 0.4rem; }
+
+.error-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.error-tabs button { background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.8rem; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.error-tabs button[aria-pressed="true"] { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; font-weight: 600; }
+.error-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.8rem; }
+.error-tile { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; padding: 0.5rem; text-align: left; font: inherit; font-size: 0.78rem; color: var(--text-primary); background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.error-tile:hover, .error-tile:focus-visible { border-color: var(--accent); outline: none; }
+.error-tile .drawing { aspect-ratio: 1; margin-bottom: 0.35rem; background: #000; }
+.error-file { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.error-pages { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.8rem; margin-top: 1rem; font-size: 0.82rem; color: var(--text-secondary); }
+
+.photo-view { margin: auto; width: min(1000px, calc(100vw - 1.5rem)); max-height: calc(100vh - 1.5rem); overflow: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); color: var(--text-primary); }
+.photo-view::backdrop { background: rgba(0, 0, 0, 0.7); }
+.photo-view-body { padding: 1rem; }
+.photo-view-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.6rem; }
+.photo-view h2 { margin: 0; overflow-wrap: anywhere; }
+.photo-view h3 { font-size: 0.85rem; margin-bottom: 0.3rem; }
+.photo-view .lab-filters { margin: 0.7rem 0; }
+.photo-view .check { flex-direction: row; align-items: center; gap: 0.4rem; }
+.photo-view-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; font-size: 0.82rem; line-height: 1.7; margin-bottom: 0.6rem; }
+.photo-view-lists ul { list-style: none; }
