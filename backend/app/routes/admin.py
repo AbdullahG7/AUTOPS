@@ -148,7 +148,7 @@ def get_health(db: DBSession = Depends(get_db), _=Depends(require_admin)):
     from app.services.yolo_service import load_damage_model
     model_ok = False
     try:
-        load_damage_model()
+        load_damage_model(get_active_version())
         model_ok = True
     except Exception:
         model_ok = False

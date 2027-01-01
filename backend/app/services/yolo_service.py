@@ -78,8 +78,7 @@ SPECIALIST_MARGIN = 0.2    # context added on each side of the box
 SPECIALIST_KEEP_P = 0.5
 
 # ── Singleton model instances ─────────────────
-_damage_model = None   # our fine-tuned CarDD model
-_damage_imgsz = None   # training image size of the active model
+_damage_models = {}    # version -> YOLO (our fine-tuned CarDD models)
 _specialists  = None   # class name -> (YOLO classifier, index of that class)
 _feature_model = None  # ResNet for re-identification
 _transform    = None   # image transform for ResNet
@@ -99,18 +98,18 @@ def _load_model_file(version: str) -> YOLO:
     return model
 
 
-def load_damage_model() -> YOLO:
-    """Load the active damage model. Inference uses the image size it was trained at."""
-    global _damage_model, _damage_imgsz
-    if _damage_model is not None:
-        return _damage_model
+def load_damage_model(version: str) -> YOLO:
+    """Load a damage model version once and keep it in memory."""
+    if version not in _damage_models:
+        print(f"📦 Loading damage model: {HF_REPO_ID}/{version}")
+        _damage_models[version] = _load_model_file(version)
+        print(f"✅ Damage model ready: {version} (imgsz {_train_imgsz(_damage_models[version])})")
+    return _damage_models[version]
 
-    print(f"📦 Loading damage model: {HF_REPO_ID}/{MODEL_VERSION}")
-    model = _load_model_file(MODEL_VERSION)
-    _damage_imgsz = int(model.ckpt["train_args"]["imgsz"])
-    _damage_model = model
-    print(f"✅ Damage model ready: {MODEL_VERSION} (imgsz {_damage_imgsz})")
-    return _damage_model
+
+def _train_imgsz(model: YOLO) -> int:
+    """The image size the model was trained at. Inference uses the same size."""
+    return int(model.ckpt["train_args"]["imgsz"])
 
 
 def load_specialists() -> dict:
@@ -161,7 +160,7 @@ def load_feature_model():
 
 def load_model():
     """Load all models at startup."""
-    load_damage_model()
+    load_damage_model(MODEL_VERSION)
     load_specialists()
     load_feature_model()
 
@@ -328,14 +327,14 @@ def calculate_severity(
 # Specialist Cascade
 # ─────────────────────────────────────────────
 
-def _cascade_active() -> bool:
+def _cascade_active(version: str) -> bool:
     """The bands were tuned on V3.0.8.4.226's scores, so the cascade runs only with that model."""
-    return MODEL_VERSION == CASCADE_MODEL_VERSION
+    return version == CASCADE_MODEL_VERSION
 
 
-def _predict_conf() -> float:
+def _predict_conf(version: str) -> float:
     """Lowest score the detector must return: the lowest cascade band reaches below CONF_THRESHOLD."""
-    if _cascade_active():
+    if _cascade_active(version):
         return min(CONF_THRESHOLD, min(t_low for t_low, _ in CASCADE_BANDS.values()))
     return CONF_THRESHOLD
 
@@ -357,24 +356,41 @@ def _crop_for_specialist(img: np.ndarray, bbox: list) -> np.ndarray:
     return square
 
 
-def _keep_detection(class_name: str, confidence: float, img: np.ndarray, bbox: list) -> bool:
+def _cascade_decision(class_name: str, confidence: float, img: np.ndarray, bbox: list) -> dict:
+    """Cascade verdict for a lamp_broken / glass_shatter box. p and crop are None outside the band."""
+    t_low, t_high = CASCADE_BANDS[class_name]
+    if not t_low <= confidence < t_high:
+        return {"keep": confidence >= t_high, "p": None, "crop": None}
+    model, index = load_specialists()[class_name]
+    crop  = _crop_for_specialist(img, bbox)
+    probs = model.predict(crop, imgsz=SPECIALIST_IMGSZ, device=DEVICE, verbose=False)[0].probs
+    p     = float(probs.data[index])
+    return {"keep": p >= SPECIALIST_KEEP_P, "p": p, "crop": crop}
+
+
+def _keep_detection(version: str, class_name: str, confidence: float, img: np.ndarray, bbox: list) -> bool:
     """Per-class threshold, or the specialist cascade for lamp_broken / glass_shatter on V3.0.8.4.226."""
-    if _cascade_active() and class_name in CASCADE_BANDS:
-        t_low, t_high = CASCADE_BANDS[class_name]
-        if confidence >= t_high:
-            return True
-        if confidence < t_low:
-            return False
-        model, index = load_specialists()[class_name]
-        probs = model.predict(_crop_for_specialist(img, bbox), imgsz=SPECIALIST_IMGSZ,
-                              device=DEVICE, verbose=False)[0].probs
-        return float(probs.data[index]) >= SPECIALIST_KEEP_P
+    if _cascade_active(version) and class_name in CASCADE_BANDS:
+        return _cascade_decision(class_name, confidence, img, bbox)["keep"]
     return confidence >= CLASS_CONF_THRESHOLDS.get(class_name, CONF_THRESHOLD)
 
 
 # ─────────────────────────────────────────────
 # Core Inference
 # ─────────────────────────────────────────────
+
+def _predict(version: str, img: np.ndarray, conf: float):
+    """Run one damage model on one photo, at the image size it was trained at."""
+    model = load_damage_model(version)
+    return model.predict(
+        source  = img,
+        imgsz   = _train_imgsz(model),
+        conf    = conf,
+        iou     = IOU_THRESHOLD,
+        device  = DEVICE,
+        verbose = False
+    )[0]
+
 
 def run_inference(image_bytes: bytes, filename: str) -> dict:
     """
@@ -390,15 +406,8 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
         raise ValueError(f"Could not decode image: {filename}")
 
     # ── Stage 2: Damage Detection ──────────────
-    damage_model = load_damage_model()
-    results = damage_model.predict(
-        source  = img,
-        imgsz   = _damage_imgsz,
-        conf    = _predict_conf(),
-        iou     = IOU_THRESHOLD,
-        device  = DEVICE,
-        verbose = False
-    )[0]
+    version = MODEL_VERSION
+    results = _predict(version, img, _predict_conf(version))
 
     # ── Stage 3: Parse + Severity Scoring ──────
     detections = []
@@ -416,7 +425,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
             confidence = float(box.conf)
 
             # ── Per-class threshold / specialist cascade ────
-            if not _keep_detection(class_name, confidence, clean, box.xyxy[0].tolist()):
+            if not _keep_detection(version, class_name, confidence, clean, box.xyxy[0].tolist()):
                 continue
 
             x1, y1, x2, y2 = box.xyxy[0].tolist()
@@ -685,9 +694,7 @@ def download_model_version(version: str) -> None:
 
 def switch_model_version(version: str) -> None:
     """Load a downloaded version and make it active. The old model stays active if loading fails."""
-    global MODEL_VERSION, _damage_model, _damage_imgsz
-    model = _load_model_file(version)
-    _damage_imgsz = int(model.ckpt["train_args"]["imgsz"])
-    _damage_model = model
+    global MODEL_VERSION
+    load_damage_model(version)
     MODEL_VERSION = version
-    print(f"✅ Model switched to {version} (imgsz {_damage_imgsz})")
+    print(f"✅ Model switched to {version}")
