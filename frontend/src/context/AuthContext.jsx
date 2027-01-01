@@ -14,9 +14,6 @@ async function run(request) {
 const login = (email, password) =>
   run(supabase.auth.signInWithPassword({ email, password }));
 
-const loginWithGoogle = () =>
-  run(supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } }));
-
 // Supabase sends a confirmation email. The user is logged in after opening its link.
 const register = (email, username, password) =>
   run(supabase.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: window.location.origin } }));
@@ -59,7 +56,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider value={{
       user, loading, isAdmin, linkError,
       profileError: userId ? profileError : null,
-      login, loginWithGoogle, register, sendPasswordReset, setPassword, logout,
+      login, register, sendPasswordReset, setPassword, logout,
     }}>
       {children}
     </AuthContext.Provider>

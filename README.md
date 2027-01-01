@@ -58,7 +58,7 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 - **React frontend** — mobile-first, dark/light mode, responsive down to 340px
 - **Mobile image editor** — react-easy-crop with pinch/zoom, brightness/contrast/saturation, rotation, and re-detection on save
 - **Detection history** — search, filter by severity, sort, view annotated results with confidence bars
-- **User authentication** — Supabase Auth: email and password, Google login, password reset
+- **User authentication** — Supabase Auth: email and password, password reset
 - **Role-based access** — regular users see their own sessions only; admin sees everything
 - **Admin dashboard** — live stats, model metrics with training curves, user list, activity logs, feedback inbox
 - **Activity logging** — every API call logged with user, action, path, status, IP, duration
@@ -178,8 +178,7 @@ autops/
 1. Run the files in `supabase/migrations/` in order, in the SQL Editor.
 2. Give the backend role a password: `alter role autops_backend with password '...';`
 3. In **Authentication → URL Configuration**, set the site URL to `http://localhost:5173` and add the redirect URL `http://localhost:5173/**`.
-4. For Google login, turn on the Google provider with your client ID and secret.
-5. Sign up in the app, then make yourself admin:
+4. Sign up in the app, then make yourself admin:
    `update public.profiles set role = 'admin' where id = (select id from auth.users where email = 'you@example.com');`
 
 ### Backend

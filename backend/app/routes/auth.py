@@ -4,7 +4,7 @@ routes_auth.py
   GET  /api/auth/me         — profile of the logged-in user
   POST /api/auth/feedback   — submit feedback
 
-Supabase Auth handles sign-up, login, Google login and password reset.
+Supabase Auth handles sign-up, login and password reset.
 """
 
 from fastapi import APIRouter, Depends, status

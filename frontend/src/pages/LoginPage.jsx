@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 export default function LoginPage() {
-  const { user, login, loginWithGoogle, register, sendPasswordReset, loading, profileError, linkError } = useAuth();
+  const { user, login, register, sendPasswordReset, loading, profileError, linkError } = useAuth();
 
   const [mode,     setMode]     = useState("login");   // "login" | "register" | "reset"
   const [form,     setForm]     = useState({ email: "", username: "", password: "" });
@@ -17,8 +17,6 @@ export default function LoginPage() {
   const set = (field) => (e) => setForm(f => ({ ...f, [field]: e.target.value }));
 
   const switchMode = (next) => { setMode(next); setError(null); setNotice(null); };
-
-  const handleGoogle = () => loginWithGoogle().catch((err) => setError(err.message));
 
   const handleSubmit = async () => {
     setError(null);
@@ -160,24 +158,6 @@ export default function LoginPage() {
                 Forgot your password?
               </button>
             )}
-
-            {/* Google login */}
-            <div style={{ position: "relative", textAlign: "center" }}>
-              <div style={{ position: "absolute", top: "50%", left: 0, right: 0, height: "1px", background: "var(--border)" }} />
-              <span style={{ position: "relative", background: "var(--bg-surface)", padding: "0 0.75rem", fontSize: "0.75rem", color: "var(--text-faint)" }}>or</span>
-            </div>
-
-            <button
-              onClick={handleGoogle}
-              style={{ width: "100%", background: "var(--bg-elevated)", color: "var(--text-secondary)", border: "1px solid var(--border)", borderRadius: "8px", padding: "0.65rem", fontSize: "0.88rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", transition: "border-color 0.2s" }}>
-              <svg width="18" height="18" viewBox="0 0 48 48">
-                <path fill="#FFC107" d="M43.6 20H24v8h11.3C33.7 33.1 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 7.9 3l5.7-5.7C34.1 6.5 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20c11 0 19.6-8 19.6-20 0-1.3-.1-2.7-.4-4z"/>
-                <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.5 16 19 13 24 13c3.1 0 5.8 1.1 7.9 3l5.7-5.7C34.1 6.5 29.3 4 24 4c-7.7 0-14.4 4.4-17.7 10.7z"/>
-                <path fill="#4CAF50" d="M24 44c5.2 0 9.9-1.9 13.4-5l-6.2-5.2C29.3 35.3 26.8 36 24 36c-5.2 0-9.7-3-11.3-7.3l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
-                <path fill="#1976D2" d="M43.6 20H24v8h11.3c-.9 2.4-2.5 4.4-4.7 5.8l6.2 5.2C41 35.6 44 30.2 44 24c0-1.3-.1-2.7-.4-4z"/>
-              </svg>
-              Continue with Google
-            </button>
           </div>
         </div>
       </div>
