@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from app.database import SessionLocal
 from app.models.lab import EvalRun, TestSet
+from app.services import error_service as errors
 from app.services import metrics_service as metrics
 from app.services import test_set_service as test_sets
 from app.services import yolo_service as yolo
@@ -67,10 +68,23 @@ def fail_interrupted_runs() -> None:
 @lru_cache(maxsize=8)
 def matched_boxes(run_id: int, test_set_id: int, predictions_path: str, predictions_sha256: str) -> dict:
     """The matching of a finished run, for the comparison page. A finished run never changes, so it is kept."""
-    if test_sets.file_sha256(predictions_path) != predictions_sha256:
-        raise ValueError(f"The raw predictions of run {run_id} changed on disk")
-    predictions = json.loads(gzip.decompress(Path(predictions_path).read_bytes()))
+    predictions = _load_predictions(run_id, predictions_path, predictions_sha256)
     return metrics.match(test_sets.load_truth(test_set_id), metrics.drop_rejected(predictions))
+
+
+@lru_cache(maxsize=2)
+def run_errors(run_id: int) -> dict:
+    """The errors of a finished run, for the error page. Kept for the same reason."""
+    with SessionLocal() as db:
+        run = db.get(EvalRun, run_id)
+        predictions = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
+        return errors.find_errors(test_sets.load_truth(run.test_set_id), predictions, run.settings)
+
+
+def _load_predictions(run_id: int, path: str, sha256: str) -> list:
+    if test_sets.file_sha256(path) != sha256:
+        raise ValueError(f"The raw predictions of run {run_id} changed on disk")
+    return json.loads(gzip.decompress(Path(path).read_bytes()))
 
 
 # ── The run itself ─────────────────────────────────────────────────────────

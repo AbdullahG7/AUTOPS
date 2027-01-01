@@ -115,3 +115,44 @@ class ComparedRun(BaseModel):
     f1_difference:          float
     f1_difference_interval: Tuple[float, float]
     recall_by_fp:           List[float]
+
+
+# ── Errors ─────────────────────────────────────────────────────────────────
+class ErrorItem(BaseModel):
+    """A label, or a box of the model (then with a score). bbox is [x, y, width, height] in photo pixels."""
+    class_name: str
+    bbox:       List[float]
+    score:      Optional[float]
+
+
+class ErrorTile(BaseModel):
+    image_id:  int
+    file_name: str
+    reason:    str
+    size:      str
+    label:     Optional[ErrorItem]
+    box:       Optional[ErrorItem]
+    crop:      Tuple[int, int, int, int]   # the part of the photo in the picture: x, y, width, height
+    picture:   str                         # data URL
+
+
+class ErrorPage(BaseModel):
+    counts:    Dict[str, int]   # fp, fn, confusion of the class, without the other filters
+    reasons:   Dict[str, int]   # with the filters, but for all reasons
+    total:     int
+    page_size: int
+    tiles:     List[ErrorTile]
+
+
+class DrawnItem(ErrorItem):
+    right:    bool              # a found object, or a box that matches a label
+    outlines: List[List[Tuple[float, float]]]
+
+
+class ErrorPhoto(BaseModel):
+    file_name: str
+    width:     int
+    height:    int
+    picture:   str
+    labels:    List[DrawnItem]
+    boxes:     List[DrawnItem]

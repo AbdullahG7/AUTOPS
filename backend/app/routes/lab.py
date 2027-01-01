@@ -9,9 +9,12 @@ GET  /api/lab/options     — downloaded models and default settings
 GET  /api/lab/runs        — all runs, newest first
 POST /api/lab/runs        — start a run (they execute one at a time)
 GET  /api/lab/runs/{id}   — one run with its metrics
+GET  /api/lab/runs/{id}/errors             — the errors of a run as picture tiles, page by page
+GET  /api/lab/runs/{id}/photos/{image_id}  — one full photo with all labels and boxes
 GET  /api/lab/compare     — 2 to 4 runs at the same number of false positives
 """
 
+from pathlib import Path
 from typing import List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -20,9 +23,9 @@ from sqlalchemy.orm import Session as DBSession, joinedload
 from app.database import get_db
 from app.models.lab import EvalRun, TestSet
 from app.schemas.lab import (
-    ComparedRun, LabOptions, RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse,
+    ComparedRun, ErrorPage, ErrorPhoto, LabOptions, RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse,
 )
-from app.services import eval_service, metrics_service, test_set_service
+from app.services import error_service, eval_service, metrics_service, test_set_service
 from app.services.auth_service import require_admin
 from app.services.yolo_service import (
     CASCADE_BANDS, CASCADE_MODEL_VERSION, CLASS_CONF_THRESHOLDS, CLASS_NAMES, is_downloaded, list_model_versions,
@@ -99,6 +102,53 @@ def get_run(run_id: int, db: DBSession = Depends(get_db)):
             "test_set_sha256", "predictions_path", "predictions_sha256", "started_at",
         )},
     }
+
+
+# ── Errors ─────────────────────────────────────────────────────────────────
+
+def _finished_run(run_id: int, db: DBSession = Depends(get_db)) -> EvalRun:
+    run = db.get(EvalRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if run.status != "done":
+        raise HTTPException(status_code=409, detail="Only a finished run has errors to show")
+    return run
+
+
+def _photo_folder(run: EvalRun) -> Path:
+    return test_set_service.test_set_dir(run.test_set_id) / "images" / "test"
+
+
+@router.get("/runs/{run_id}/errors", response_model=ErrorPage)
+def get_errors(
+    kind:       Literal["fp", "fn", "confusion"],
+    class_name: Literal[("all", *CLASS_NAMES)]         = "all",
+    reason:     str                                    = "all",
+    size:       Literal[("all", *error_service.SIZES)] = "all",
+    min_conf:   float                                  = Query(0, ge=0, le=1),
+    max_conf:   float                                  = Query(1, ge=0, le=1),
+    page:       int                                    = Query(1, ge=1),
+    run:        EvalRun                                = Depends(_finished_run),
+):
+    found    = eval_service.run_errors(run.id)
+    selected = error_service.select(found["errors"], kind, class_name, reason, size, min_conf, max_conf)
+    start    = (page - 1) * error_service.PAGE_SIZE
+    shown    = selected["errors"][start:start + error_service.PAGE_SIZE]
+    return {
+        "counts":    selected["counts"],
+        "reasons":   selected["reasons"],
+        "total":     len(selected["errors"]),
+        "page_size": error_service.PAGE_SIZE,
+        "tiles":     error_service.tiles(shown, found["photos"], _photo_folder(run)),
+    }
+
+
+@router.get("/runs/{run_id}/photos/{image_id}", response_model=ErrorPhoto)
+def get_photo(image_id: int, run: EvalRun = Depends(_finished_run)):
+    photos = eval_service.run_errors(run.id)["photos"]
+    if image_id not in photos:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return error_service.full_photo(photos[image_id], _photo_folder(run))
 
 
 # ── Comparison ─────────────────────────────────────────────────────────────
