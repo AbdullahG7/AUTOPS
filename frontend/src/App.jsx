@@ -7,6 +7,7 @@ import Home               from "./pages/Home";
 import History            from "./pages/History";
 import LoginPage          from "./pages/LoginPage";
 import AdminDashboard     from "./pages/AdminDashboard";
+import Playground         from "./pages/Playground";
 import ResetPassword      from "./pages/ResetPassword";
 
 export default function App() {
@@ -39,6 +40,13 @@ export default function App() {
             <ProtectedRoute adminOnly>
               <Navbar />
               <AdminDashboard />
+            </ProtectedRoute>
+          } />
+
+          <Route path="/playground" element={
+            <ProtectedRoute adminOnly>
+              <Navbar />
+              <Playground />
             </ProtectedRoute>
           } />
 

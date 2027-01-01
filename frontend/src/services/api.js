@@ -50,6 +50,16 @@ export async function detectDamage(files, sessionName) {
 }
 
 
+// ── Playground (admin) ─────────────────────────────────────────────────────
+
+export async function runPlayground(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const { data } = await api.post("/api/playground", formData, { headers: { "Content-Type": "multipart/form-data" } });
+  return data;
+}
+
+
 // ── Sessions ───────────────────────────────────────────────────────────────
 
 export async function getSessions({ skip=0, limit=20, search="", severity="", sort="date_desc" } = {}) {

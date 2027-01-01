@@ -23,7 +23,10 @@ export default function Navbar() {
   const NAV_LINKS = [
     { path: "/",        label: "Detect"  },
     { path: "/history", label: "History" },
-    ...(isAdmin ? [{ path: "/admin", label: "Admin Dashboard", admin: true }] : []),
+    ...(isAdmin ? [
+      { path: "/playground", label: "Playground" },
+      { path: "/admin", label: "Admin Dashboard", admin: true },
+    ] : []),
   ];
 
   return (
