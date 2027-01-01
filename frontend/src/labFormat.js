@@ -6,6 +6,19 @@ export const interval     = ([low, high], format = ratio) => `${format(low)} to 
 
 export const runName = (run) => `#${run.id} ${shortVersion(run.model_version)}${run.settings.cascade_bands ? " + cascade" : ""}`;
 
+// Names for a reader of the thesis. The run number stays only when two runs would have the same name.
+export function modelNames(runs) {
+  const names = runs.map((run) => runName(run).replace(/^#\d+ /, ""));
+  return names.map((name, i) => names.indexOf(name) === names.lastIndexOf(name) ? name : runName(runs[i]));
+}
+
+export const testSetText = (testSet) => `${testSet.name} (${testSet.split} set, ${testSet.image_count} photos)`;
+export const sourceText  = (runs) => `AUTOPS lab, ${runs.map((run) => `run ${run.id} (${runName(run).replace(/^#\d+ /, "")})`).join(", ")}, ${runs[0].test_set.name}`;
+
+// Table cells with a stored number, for DataTable.
+export const percentCell = (value) => ({ value, format: percent });
+export const ratioCell   = (value) => ({ value, format: ratio });
+
 // FastAPI sends a text for its own errors and a list for wrong form values.
 export function errorText(error) {
   const detail = error.response?.data?.detail;
