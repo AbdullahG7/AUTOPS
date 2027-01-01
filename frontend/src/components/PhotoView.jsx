@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import FigureButtons from "./FigureButtons";
 import PhotoDrawing, { DrawingLegend } from "./PhotoDrawing";
+import { savePng } from "../figure";
 import { getErrorPhoto } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
 import { REASONS } from "../errorReasons";
@@ -27,6 +29,22 @@ export default function PhotoView({ runId, tile, onClose }) {
     boxes.push({ ...tile.box, verdict: `not shown (${REASONS[tile.reason].toLowerCase()})` });
   }
 
+  // Blue and orange are explained in the caption, because the PNG is only the photo.
+  const shownLabels = showLabels ? labels : [];
+  const shownBoxes  = showBoxes ? boxes : [];
+  const isError     = (item) => same(item, tile.label) || same(item, tile.box);
+  const drawing = (lineScale) => (
+    <PhotoDrawing picture={photo.picture} area={[0, 0, photo.width, photo.height]} lineScale={lineScale}
+      labels={shownLabels} boxes={shownBoxes} isBold={isError} />
+  );
+  const save    = () => savePng(drawing(Math.max(photo.width / 1000, 1)), photo.width, photo.height, `${photo.file_name.replace(/\.\w+$/, "")}_drawn.png`);
+  const caption = () => [
+    `Photo ${tile.file_name}.`,
+    shownLabels.length > 0 && "Solid blue: labels.",
+    shownBoxes.length > 0 && "Dashed orange: boxes of the model.",
+    [...shownLabels, ...shownBoxes].some(isError) && "Thick lines: the error.",
+  ].filter(Boolean).join(" ");
+
   return (
     <dialog ref={dialog} className="photo-view" aria-label={tile.file_name} onClose={onClose}
       onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }}>
@@ -40,9 +58,8 @@ export default function PhotoView({ runId, tile, onClose }) {
         {photo && (
           <>
             <DrawingLegend />
-            <PhotoDrawing picture={photo.picture} area={[0, 0, photo.width, photo.height]}
-              labels={showLabels ? labels : []} boxes={showBoxes ? boxes : []}
-              isBold={(item) => same(item, tile.label) || same(item, tile.box)} />
+            {drawing(1)}
+            <FigureButtons save={save} caption={caption()} />
             <div className="lab-filters">
               <label className="check"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />Labels</label>
               <label className="check"><input type="checkbox" checked={showBoxes} onChange={(e) => setShowBoxes(e.target.checked)} />Boxes of the model</label>

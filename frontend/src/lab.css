@@ -33,7 +33,6 @@
 
 .chart { position: relative; }
 .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
-.chart text { fill: var(--text-secondary); font-size: 11px; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.8rem; margin-bottom: 0.5rem; }
 .chart-key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 0.4rem; }
 .chart-tip { position: absolute; top: 8px; pointer-events: none; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.6rem; font-size: 0.78rem; line-height: 1.6; white-space: nowrap; }
@@ -42,12 +41,6 @@
 /* Error pages. The two drawing colors lie on photos, so they are the same in both themes. */
 :root { --drawn-label: #3ea6ff; --drawn-box: #ff9d2e; }
 .drawing { display: block; width: 100%; height: auto; border-radius: 8px; }
-.drawn-edge { stroke: rgba(0, 0, 0, 0.55); }
-.drawn-label .drawn-line, .drawn-label .drawn-mask { stroke: var(--drawn-label); }
-.drawn-box .drawn-line, .drawn-box .drawn-mask { stroke: var(--drawn-box); }
-.drawn-box .drawn-line { stroke-dasharray: 8 5; }
-.drawn-label .drawn-mask { fill: var(--drawn-label); fill-opacity: 0.18; }
-.drawn-box .drawn-mask { fill: var(--drawn-box); fill-opacity: 0.18; }
 .drawn-key { display: inline-block; width: 24px; vertical-align: middle; margin-right: 0.4rem; }
 
 .error-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -73,3 +66,8 @@
 
 /* Model page */
 .model-notes { width: 100%; resize: vertical; line-height: 1.5; }
+
+/* Export buttons under tables and figures */
+.export-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin: 0.6rem 0; }
+.lab-small-button { background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 0.3rem 0.7rem; font: inherit; font-size: 0.78rem; cursor: pointer; }
+.lab-small-button:hover { border-color: var(--accent); }
