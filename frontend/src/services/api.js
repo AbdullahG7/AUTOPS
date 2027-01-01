@@ -72,6 +72,11 @@ export async function registerTestSet(testSet) {
   return data;
 }
 
+export async function browseFolder(path) {
+  const { data } = await api.get("/api/lab/browse", { params: path ? { path } : {} });
+  return data;
+}
+
 export async function updateTestSet(testSetId, changes) {
   const { data } = await api.patch(`/api/lab/test-sets/${testSetId}`, changes);
   return data;

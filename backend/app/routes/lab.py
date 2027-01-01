@@ -5,6 +5,7 @@ Test sets and evaluation runs. Admin only.
 
 GET  /api/lab/test-sets   — all test sets
 POST /api/lab/test-sets   — register a labelled folder on this computer
+GET  /api/lab/browse      — one folder under BROWSE_ROOT, to pick the photo folder and the labels file
 PATCH  /api/lab/test-sets/{id} — rename a test set, or change its split while it has no runs
 DELETE /api/lab/test-sets/{id} — delete a test set without runs (the original photos stay)
 GET  /api/lab/options     — downloaded models and default settings
@@ -29,7 +30,7 @@ from sqlalchemy.orm import Session as DBSession, joinedload
 from app.database import get_db
 from app.models.lab import EvalRun, ModelNotes, ModelSettings, TestSet
 from app.schemas.lab import (
-    ComparedRun, ErrorPage, ErrorPhoto, LabOptions, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
+    ComparedRun, ErrorPage, ErrorPhoto, FolderListing, LabOptions, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
     RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse, TestSetUpdate,
 )
 from app.services import error_service, eval_service, metrics_service, model_service, test_set_service
@@ -54,6 +55,14 @@ def register_test_set(body: TestSetRequest, db: DBSession = Depends(get_db)):
         raise HTTPException(status_code=409, detail=f"There is already a test set named '{body.name}'")
     try:
         return test_set_service.register_test_set(db, **body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/browse", response_model=FolderListing)
+def browse(path: str | None = None):
+    try:
+        return test_set_service.browse(path)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

@@ -31,8 +31,12 @@ from app.services.yolo_service import CLASS_NAMES
 load_dotenv()
 
 LAB_DIR = Path(os.environ["LAB_DIR"]).resolve()
+if "BROWSE_ROOT" not in os.environ:
+    raise RuntimeError("Add BROWSE_ROOT to backend/.env: the folder the lab may browse for test sets (e.g. BROWSE_ROOT=../..)")
+BROWSE_ROOT = Path(os.environ["BROWSE_ROOT"]).resolve()
 
 PHOTO_TYPES  = {".jpg", ".jpeg", ".png"}
+LABEL_TYPES  = {".json", ".yaml", ".yml"}
 CATEGORY_IDS = {name: i for i, name in enumerate(CLASS_NAMES, 1)}   # same ids as Ultralytics val writes
 
 
@@ -74,6 +78,23 @@ def register_test_set(db: DBSession, name: str, split: str, images_dir: str, lab
     _write_files(test_set_dir(test_set.id), folder, photos, truth)
     db.commit()
     return test_set
+
+
+def browse(path: str | None) -> dict:
+    """One folder under BROWSE_ROOT: its subfolders, its label files and how many photos it holds."""
+    folder = BROWSE_ROOT if path is None else Path(path).resolve()
+    if not folder.is_relative_to(BROWSE_ROOT):
+        raise ValueError(f"Only folders inside {BROWSE_ROOT} can be browsed")
+    if not folder.is_dir():
+        raise ValueError(f"The folder does not exist: {folder}")
+    entries = sorted((p for p in folder.iterdir() if not p.name.startswith(".")), key=lambda p: p.name.lower())
+    return {
+        "path":        str(folder),
+        "parent":      None if folder == BROWSE_ROOT else str(folder.parent),
+        "folders":     [{"name": p.name, "path": str(p)} for p in entries if p.is_dir()],
+        "label_files": [{"name": p.name, "path": str(p)} for p in entries if p.is_file() and p.suffix.lower() in LABEL_TYPES],
+        "photo_count": sum(1 for p in entries if p.is_file() and p.suffix.lower() in PHOTO_TYPES),
+    }
 
 
 def delete_files(test_set_id: int) -> None:

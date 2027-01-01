@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   deleteRun, deleteTestSet, getLabOptions, getModels, getRuns, getTestSets, registerTestSet, startRun, updateTestSet,
 } from "../services/api";
+import PathPicker from "../components/PathPicker";
 import { CLASS_LABELS } from "../damageClasses";
 import { errorText, percent, runName, shortVersion, testSetName } from "../labFormat";
 import "../lab.css";
@@ -274,10 +275,11 @@ function TestSets({ testSets, onRegistered, onChanged, onDeleted }) {
         <form className="lab-form" onSubmit={submit}>
           <label>Name<input {...field("name")} /></label>
           <label>Split<select {...field("split")}><option>test</option><option>val</option></select></label>
-          <label className="wide">Photo folder on this computer<input {...field("images_dir")} /></label>
-          <label className="wide">Labels: .json or .yaml file<input {...field("labels_path")} /></label>
+          <PathPicker kind="folder" label="Photo folder" value={form.images_dir} start={form.images_dir || null} onChange={(images_dir) => setForm({ ...form, images_dir })} />
+          <PathPicker kind="labels" label="Labels: COCO .json, or the .yaml of a YOLO-seg dataset" value={form.labels_path}
+            start={form.images_dir || null} onChange={(labels_path) => setForm({ ...form, labels_path })} />
           <div className="wide">
-            <button className="lab-button" disabled={sending}>{sending ? "Checking every photo…" : "Register"}</button>
+            <button className="lab-button" disabled={sending || !form.images_dir || !form.labels_path}>{sending ? "Checking every photo…" : "Register"}</button>
             {error && <p role="alert" className="lab-error" style={{ marginTop: "0.5rem" }}>{error}</p>}
           </div>
         </form>

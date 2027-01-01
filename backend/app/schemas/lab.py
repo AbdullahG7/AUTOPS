@@ -16,6 +16,20 @@ class TestSetRequest(BaseModel):
     labels_path: str = Field(min_length=1)
 
 
+class FolderEntry(BaseModel):
+    name: str
+    path: str
+
+
+class FolderListing(BaseModel):
+    """One folder, for picking the photo folder and the labels file of a new test set."""
+    path:        str
+    parent:      Optional[str]   # None: the top folder the lab may browse
+    folders:     List[FolderEntry]
+    label_files: List[FolderEntry]   # .json, .yaml and .yml files
+    photo_count: int
+
+
 class TestSetUpdate(BaseModel):
     """Rename a test set or change its split. Give at least one of them."""
     name:  Optional[str] = Field(None, min_length=1)

@@ -28,6 +28,16 @@
 .lab-button.quiet { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); padding: 0.25rem 0.6rem; font-weight: 500; }
 .lab-button.quiet.danger { color: var(--danger); }
 .lab-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
+
+.path-picker { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.path-picker-label { font-size: 0.78rem; color: var(--text-secondary); }
+.path-picker-row { display: flex; gap: 0.4rem; }
+.path-picker-row .lab-input { flex: 1; }
+.path-picker-list { border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem; background: var(--bg-elevated); }
+.path-picker-list ul { list-style: none; max-height: 240px; overflow-y: auto; margin: 0.4rem 0; padding: 0; }
+.path-picker-list li button { background: none; border: none; color: var(--text-primary); font: inherit; font-size: 0.82rem; padding: 0.2rem 0.3rem; cursor: pointer; text-align: left; width: 100%; border-radius: 4px; }
+.path-picker-list li button:hover { background: var(--bg-surface); }
+.path-picker-list .path-picker-file { color: var(--accent); }
 .lab-page summary { cursor: pointer; font-size: 0.85rem; color: var(--text-secondary); margin: 0.6rem 0; }
 
 .lab-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; font-size: 0.8rem; }
