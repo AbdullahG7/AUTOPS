@@ -4,7 +4,7 @@ import DataTable from "../components/DataTable";
 import LineChart from "../components/LineChart";
 import { compareRuns, getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { errorText, interval, modelNames, percentCell, ratio, ratioCell, runName, signed, sourceText, testSetText } from "../labFormat";
+import { BOX_ONLY_NOTE, errorText, interval, modelNames, percentCell, ratio, ratioCell, runName, signed, sourceText, testSetText } from "../labFormat";
 import "../lab.css";
 
 const MAX_FP = 300;   // the backend's recall curve ends here
@@ -157,7 +157,7 @@ function ApTables({ runs }) {
         columns={[{ label: "Run", latex: "Model", text: true }, { label: "Box AP" }, { label: "Mask AP" }]}
         rows={runs.map((run, i) => ({ key: run.id, note: `run ${run.id}`, cells: [names[i], percentCell(run.box_ap), percentCell(run.mask_ap)] }))} />
       {perClass("bbox", "Box", "box_ap")}
-      {perClass("segm", "Mask", "mask_ap")}
+      {runs[0].test_set.box_only ? <p className="lab-note"><strong>{BOX_ONLY_NOTE}</strong></p> : perClass("segm", "Mask", "mask_ap")}
     </section>
   );
 }

@@ -28,11 +28,14 @@ TILE_MIN   = 160     # photo pixels, so a tiny object still has context
 
 # ── Finding and explaining ─────────────────────────────────────────────────
 
-def find_errors(truth: dict, predictions: list, settings: dict) -> dict:
+def find_errors(truth: dict, predictions: list, settings: dict, box_only: bool) -> dict:
     """
     All errors at the thresholds of the run, the surest ones first.
     Returns also the photos, the objects and the shown boxes, for the full photo view.
+    On a box-only test set the masks of the model are left out, so nothing has a mask.
     """
+    if box_only:
+        predictions = [{k: v for k, v in d.items() if k != "segmentation"} for d in predictions]
     bands   = settings["cascade_bands"] or {}
     start   = {name: metrics.lowest_score(name, settings["class_thresholds"], bands) for name in CLASS_NAMES}
     kept    = metrics.drop_rejected(predictions)
@@ -97,8 +100,13 @@ def _photo_errors(photo: dict) -> list:
 
 
 def _error(kind: str, category_id: int, reason: str, label: dict | None, box: dict | None) -> dict:
-    """The size is the mask area: of the label for a missed object, of the box for a false positive."""
-    area = label["area"] if kind == "fn" else float(coco_mask.area(box["segmentation"]))
+    """The size is the area of the label for a missed object, and of the model's mask (box-only: its box) for a false positive."""
+    if kind == "fn":
+        area = label["area"]
+    elif "segmentation" in box:
+        area = float(coco_mask.area(box["segmentation"]))
+    else:
+        area = box["bbox"][2] * box["bbox"][3]
     return {
         "kind":       kind,
         "class_name": CLASS_NAMES[category_id - 1],
@@ -175,7 +183,7 @@ def full_photo(photo: dict, folder: Path) -> dict:
     path  = folder / photo["file_name"]
     media = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
     size  = photo["height"], photo["width"]
-    drawn = lambda items, right: [{**_item(i), "right": right, "outlines": _outlines(i["segmentation"], *size)} for i in items]
+    drawn = lambda items, right: [{**_item(i), "right": right, "outlines": _outlines(i["segmentation"], *size) if "segmentation" in i else []} for i in items]
     return {
         "file_name": photo["file_name"],
         "width":     photo["width"],

@@ -4,7 +4,7 @@ import DataTable from "../components/DataTable";
 import LineChart from "../components/LineChart";
 import { getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { errorText, modelNames, percentCell, ratio, ratioCell, runName, shortVersion, sourceText, testSetText } from "../labFormat";
+import { BOX_ONLY_NOTE, errorText, modelNames, percentCell, ratio, ratioCell, runName, shortVersion, sourceText, testSetText } from "../labFormat";
 import "../lab.css";
 
 export default function RunPage() {
@@ -49,8 +49,14 @@ export default function RunPage() {
 
 const AP_COLUMNS = { AP: "AP", AP50: "AP50", AP75: "AP75", AP_S: "Small", AP_M: "Medium", AP_L: "Large" };
 
+const classList = (mean) => mean.classes.map((name) => CLASS_LABELS[name]).join(", ") || "no class, because none has labels";
+
 function ApTable({ run }) {
-  const { bbox, segm } = run.metrics.coco_ap;
+  const { bbox, segm, class_agnostic: agnostic } = run.metrics.coco_ap;
+  // Runs from before these means were added do not have them.
+  const means = bbox.means ? [
+    ["Box, 4-class mean", bbox.means["4_classes"]], ["Box, 3-class mean", bbox.means["3_classes"]], ["Box, class-agnostic", agnostic],
+  ] : [];
   return (
     <section className="lab-card">
       <h2>COCO AP on the {run.test_set.split} set</h2>
@@ -58,9 +64,17 @@ function ApTable({ run }) {
         caption={`COCO AP of ${modelNames([run])[0]} on ${testSetText(run.test_set)}, in percent. Small is under 128² pixels, large is over 256² pixels.`}
         source={sourceText([run])}
         columns={[{ label: "", text: true }, ...Object.values(AP_COLUMNS).map((label) => ({ label }))]}
-        rows={[["Box", bbox], ["Mask", segm]].map(([label, ap]) => ({
-          key: label, cells: [label, ...Object.keys(AP_COLUMNS).map((key) => percentCell(ap[key]))],
+        rows={[["Box", bbox], ["Mask", segm], ...means].map(([label, ap]) => ({
+          key: label, cells: [label, ...Object.keys(AP_COLUMNS).map((key) => percentCell(ap?.[key]))],
         }))} />
+      {run.test_set.box_only && <p className="lab-note"><strong>{BOX_ONLY_NOTE}</strong></p>}
+      {means.length > 0 && (
+        <p className="lab-note">
+          Box and Mask are means over all classes that have labels here.
+          The 4-class mean is over {classList(bbox.means["4_classes"])}. The 3-class mean is over {classList(bbox.means["3_classes"])}.
+          Class-agnostic: all labels and boxes count as one class, so a wrong class name costs nothing.
+        </p>
+      )}
       <p className="lab-note">
         From pycocotools, in percent. Small is under 128² pixels, large is over 256² pixels (CarDD sizes).
         Do not compare with the numbers of an Ultralytics training log.
@@ -93,7 +107,7 @@ function ClassTable({ run }) {
           ...Object.keys(CLASS_LABELS).map((name) => ({
             key: name,
             cells: [
-              link(CLASS_LABELS[name], name, "fp"), percentCell(ap.bbox.classes[name]), percentCell(ap.segm.classes[name]),
+              link(CLASS_LABELS[name], name, "fp"), percentCell(ap.bbox.classes[name]), percentCell(ap.segm?.classes[name]),
               bands?.[name] ? `${bands[name][0]} to ${bands[name][1]} (cascade)` : thresholds[name],
               ...counts(point.classes[name], name), ...(best ? bestCells(name) : []),
             ],

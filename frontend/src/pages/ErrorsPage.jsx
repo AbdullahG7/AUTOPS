@@ -63,7 +63,7 @@ export default function ErrorsPage() {
 }
 
 const NOTES = {
-  fp:        "The model shows a box, but it matches no label of that class (box IoU under 0.5). The size is the mask of the model.",
+  fp:        "The model shows a box, but it matches no label of that class (box IoU under 0.5). The size is the mask of the model, or its box on a box-only test set.",
   fn:        "There is a label, but no matching box. The confidence is the best box of the model on it, or 0 without one.",
   confusion: "The place is right (box IoU 0.5 or more), but the class is wrong. These errors are also in the other two lists.",
 };

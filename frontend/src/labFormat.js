@@ -12,6 +12,9 @@ export function modelNames(runs) {
   return names.map((name, i) => names.indexOf(name) === names.lastIndexOf(name) ? name : runName(runs[i]));
 }
 
+export const BOX_ONLY_NOTE = "This is a box-only test set. Its labels have no masks, so there are no mask numbers.";
+export const testSetName   = (testSet) => testSet.name + (testSet.box_only ? " (box-only)" : "");
+
 export const testSetText = (testSet) => `${testSet.name} (${testSet.split} set, ${testSet.image_count} photos)`;
 export const sourceText  = (runs) => `AUTOPS lab, ${runs.map((run) => `run ${run.id} (${runName(run).replace(/^#\d+ /, "")})`).join(", ")}, ${runs[0].test_set.name}`;
 

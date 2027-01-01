@@ -80,7 +80,7 @@ Download the three models in the Admin Dashboard first.
 ### Lab
 Open `/lab` as an admin.
 
-1. **Register a test set**: a photo folder on this computer, and its labels (a COCO `.json` file, or the `.yaml` file of a YOLO-seg dataset). Every photo is checked and its SHA-256 is saved. A broken, missing or unlabelled photo is refused. Classes must have the names of the six classes above.
+1. **Register a test set**: a photo folder on this computer, and its labels (a COCO `.json` file, or the `.yaml` file of a YOLO-seg dataset). Every photo is checked and its SHA-256 is saved. A broken, missing or unlabelled photo is refused. Classes must have the names of the six classes above. A COCO file without any masks gives a **box-only** test set.
 2. **Start a run**: one model version with your settings (image size, NMS IoU, class thresholds, cascade). Runs work in the background, one at a time.
 3. **Read the run**: box and mask AP, TP/FP/FN per class, a chart over all thresholds, and where the numbers come from (file hashes, settings, versions, git commit).
 4. **Look at the errors**: click a class, an FP or an FN. You see false positives, missed objects and confusions as picture tiles, with labels in blue and boxes of the model in orange. Every tile says why it is an error. Filter by class, reason, size and confidence, and click a tile for the full photo.
@@ -102,6 +102,8 @@ Good to know:
 - Training numbers belong to the epoch that is saved in `best.pt`. Ultralytics chooses it by box and mask together.
 - `V2.8.0.196` continued from an earlier training, at image size 1024 and without mosaic. The newer two models started from pretrained weights at 736 with mosaic, so this is not a clean comparison of architectures.
 - AP comes from Ultralytics `val` and pycocotools (confidence from 0.001, batch 4), so it matches the table above: 62.7 / 57.9 for V3.0.8.4.226 on CarDD test. Detection in the app uses a stricter NMS IoU (0.45), so its AP would be a bit lower.
+- A box-only test set has box numbers only. The masks of the model are ignored, and mask AP is empty.
+- A run also has three extra box numbers, to compare test sets with different classes: the 4-class mean (crack, dent, glass, scratch), the 3-class mean (without dent), and class-agnostic AP (all labels and boxes are one class "damage"). Classes without labels are left out of a mean.
 - A set is `val` or `test`. Best thresholds are shown only for `val` sets, because nothing is tuned on a test set.
 - AP for small objects is not stable on CarDD test. Glass and tire have one small object each, so one box can change it by 13 points.
 - The error counts are always the FP and FN of the run. A confusion (right place, wrong class) is one false positive and one missed object.

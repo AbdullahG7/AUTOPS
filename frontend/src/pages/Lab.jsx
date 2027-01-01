@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getLabOptions, getModels, getRuns, getTestSets, registerTestSet, startRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { errorText, percent, runName, shortVersion } from "../labFormat";
+import { errorText, percent, runName, shortVersion, testSetName } from "../labFormat";
 import "../lab.css";
 
 const MAX_COMPARED = 4;
@@ -49,7 +49,7 @@ export default function Lab() {
 // ── Runs ───────────────────────────────────────────────────────────────────
 
 function RunList({ runs, testSets, selected, onSelect }) {
-  const names     = Object.fromEntries(testSets.map((t) => [t.id, `${t.name} (${t.split})`]));
+  const names     = Object.fromEntries(testSets.map((t) => [t.id, `${testSetName(t)} (${t.split})`]));
   const testSetId = runs.find((run) => run.id === selected[0])?.test_set_id;   // only runs on one test set can be compared
   const canSelect = (run) => selected.includes(run.id) ||
     (run.status === "done" && selected.length < MAX_COMPARED && (!selected.length || run.test_set_id === testSetId));
@@ -235,7 +235,7 @@ function TestSets({ testSets, onRegistered }) {
             <tbody>
               {testSets.map((t) => (
                 <tr key={t.id}>
-                  <td className="text" title={t.images_dir}>{t.name}</td><td className="text">{t.split}</td><td>{t.image_count}</td><td>{t.instance_count}</td>
+                  <td className="text" title={t.images_dir}>{testSetName(t)}</td><td className="text">{t.split}</td><td>{t.image_count}</td><td>{t.instance_count}</td>
                   {Object.keys(CLASS_LABELS).map((c) => <td key={c}>{t.class_counts[c]}</td>)}
                 </tr>
               ))}

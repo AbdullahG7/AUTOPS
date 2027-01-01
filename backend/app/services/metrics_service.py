@@ -17,6 +17,10 @@ from app.services.yolo_service import CLASS_NAMES, SPECIALIST_KEEP_P
 
 AREA_RANGES = [[0, 1e10], [0, 128**2], [128**2, 256**2], [256**2, 1e10]]   # all, small, medium, large (CarDD paper)
 AP_NAMES    = ["AP", "AP50", "AP75", "AP_S", "AP_M", "AP_L"]
+MEANS       = {   # means over some classes, to compare test sets that do not have all six
+    "4_classes": ("crack", "dent", "glass_shatter", "scratch"),
+    "3_classes": ("crack", "glass_shatter", "scratch"),           # without dent: test1000 labels broken lamps as dent
+}
 MATCH_IOU   = 0.5
 THRESHOLDS  = [round(0.01 * i, 2) for i in range(1, 100)]
 MAX_FP      = 300     # end of the recall curve on the comparison page
@@ -28,13 +32,17 @@ def drop_rejected(predictions: list) -> list:
     return [d for d in predictions if d.get("p") is None or d["p"] >= SPECIALIST_KEEP_P]
 
 
-def run_metrics(truth: dict, predictions: list, settings: dict, split: str) -> dict:
+def run_metrics(truth: dict, predictions: list, settings: dict, split: str, box_only: bool) -> dict:
     kept    = drop_rejected(predictions)
     matched = match(truth, kept)
     sweep   = {name: _sweep(m) for name, m in matched.items()}
     bands   = settings["cascade_bands"] or {}
     return {
-        "coco_ap":         coco_ap(truth, kept),
+        "coco_ap": {
+            "bbox":           coco_ap(truth, kept, "bbox"),
+            "segm":           None if box_only else coco_ap(truth, kept, "segm"),
+            "class_agnostic": class_agnostic_ap(truth, kept),
+        },
         "operating_point": _operating_point(matched, settings["class_thresholds"], bands),
         "sweep":           {"thresholds": THRESHOLDS, "classes": sweep},
         # Thresholds are tuned on val only, never on a test set.
@@ -44,32 +52,46 @@ def run_metrics(truth: dict, predictions: list, settings: dict, split: str) -> d
 
 # ── COCO AP ────────────────────────────────────────────────────────────────
 
-def coco_ap(truth: dict, predictions: list) -> dict:
-    """Box and mask AP from pycocotools, as fractions. None: no labelled object in that class or size."""
+def coco_ap(truth: dict, predictions: list, iou_type: str) -> dict:
+    """Box ("bbox") or mask ("segm") AP as fractions. None: no labelled object in that class or size."""
+    if iou_type == "segm" and not all("segmentation" in a for a in truth["annotations"]):
+        raise ValueError("This is a box-only test set: its labels have no masks, so mask metrics do not exist")
+    precision = _precision(truth, predictions, iou_type)
+    per_class = {name: _ap(precision[:, :, [i]]) for i, name in enumerate(CLASS_NAMES)}
+    labelled  = [name for name in CLASS_NAMES if per_class[name]["AP"] is not None]
+    means     = {}
+    for mean, names in MEANS.items():
+        used = [name for name in labelled if name in names]
+        means[mean] = {"classes": used, **_ap(precision[:, :, [CLASS_NAMES.index(name) for name in used]])}
+    return {**_ap(precision), "classes": {name: ap["AP"] for name, ap in per_class.items()}, "means": means}
+
+
+def class_agnostic_ap(truth: dict, predictions: list) -> dict:
+    """Box AP when every label and every prediction has the same class "damage". Wrong class names cost nothing here."""
+    as_damage = lambda items: [{**item, "category_id": 1} for item in items]
+    truth     = {**truth, "annotations": as_damage(truth["annotations"]), "categories": [{"id": 1, "name": "damage"}]}
+    return _ap(_precision(truth, as_damage(predictions), "bbox"))
+
+
+def _precision(truth: dict, predictions: list, iou_type: str) -> np.ndarray:
+    """Precision of pycocotools: IoU x recall x class x size, for 100 boxes per photo and class. -1: no labelled object."""
     if not predictions:
         raise ValueError("The model found nothing on this test set, so there is no AP")
-    result = {}
     with contextlib.redirect_stdout(io.StringIO()):
         coco = COCO()
         coco.dataset = truth
         coco.createIndex()
-        found = coco.loadRes([dict(d) for d in predictions])   # loadRes writes into the dicts
-        for iou_type in ("bbox", "segm"):
-            evaluation = COCOeval(coco, found, iou_type)
-            evaluation.params.areaRng = AREA_RANGES
-            evaluation.evaluate()
-            evaluation.accumulate()
-            evaluation.summarize()
-            precision = evaluation.eval["precision"][:, :, :, 0, -1]   # IoU x recall x class, all sizes, 100 boxes
-            per_class = {}
-            for k, category_id in enumerate(evaluation.params.catIds):
-                values = precision[:, :, k]
-                per_class[CLASS_NAMES[category_id - 1]] = float(values.mean()) if (values > -1).all() else None
-            result[iou_type] = {
-                **{name: float(v) if v > -1 else None for name, v in zip(AP_NAMES, evaluation.stats)},
-                "classes": per_class,
-            }
-    return result
+        evaluation = COCOeval(coco, coco.loadRes([dict(d) for d in predictions]), iou_type)   # loadRes writes into the dicts
+        evaluation.params.areaRng = AREA_RANGES
+        evaluation.evaluate()
+        evaluation.accumulate()
+    return evaluation.eval["precision"][..., -1]
+
+
+def _ap(precision: np.ndarray) -> dict:
+    """The AP numbers like summarize() of pycocotools: the mean without the -1 of classes that have no labels."""
+    parts = [precision[..., 0], precision[0, ..., 0], precision[5, ..., 0], *(precision[..., size] for size in (1, 2, 3))]
+    return {name: float(p[p > -1].mean()) if (p > -1).any() else None for name, p in zip(AP_NAMES, parts)}
 
 
 # ── Matching ───────────────────────────────────────────────────────────────

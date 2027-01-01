@@ -78,7 +78,7 @@ def run_errors(run_id: int) -> dict:
     with SessionLocal() as db:
         run = db.get(EvalRun, run_id)
         predictions = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
-        return errors.find_errors(test_sets.load_truth(run.test_set_id), predictions, run.settings)
+        return errors.find_errors(test_sets.load_truth(run.test_set_id), predictions, run.settings, run.test_set.box_only)
 
 
 def _load_predictions(run_id: int, path: str, sha256: str) -> list:
@@ -107,6 +107,7 @@ def _evaluate(run_id: int) -> None:
         version  = run.model_version
         settings = run.settings
         split    = run.test_set.split
+        box_only = run.test_set.box_only
         test_set_id = run.test_set_id
         hashes   = {image.file_name: image.sha256 for image in run.test_set.images}
 
@@ -139,7 +140,7 @@ def _evaluate(run_id: int) -> None:
         _add_specialist_p(run_id, predictions, bands, test_sets.test_set_dir(test_set_id) / "images" / "test")
 
     _step(run_id, "Computing the metrics")
-    computed = metrics.run_metrics(truth, predictions, settings, split)
+    computed = metrics.run_metrics(truth, predictions, settings, split, box_only)
     packed   = gzip.compress(json.dumps(predictions).encode(), mtime=0)
     path     = out_dir / "predictions.json.gz"
     path.write_bytes(packed)

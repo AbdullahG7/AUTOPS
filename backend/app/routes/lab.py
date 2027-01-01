@@ -62,7 +62,7 @@ def _summary(run: EvalRun) -> dict:
     return {
         **{k: getattr(run, k) for k in ("id", "test_set_id", "model_version", "status", "error", "settings", "created_at", "finished_at")},
         "box_ap":   ap["bbox"]["AP"] if ap else None,
-        "mask_ap":  ap["segm"]["AP"] if ap else None,
+        "mask_ap":  ap["segm"]["AP"] if ap and ap["segm"] else None,   # a box-only test set has no mask AP
         "progress": eval_service.progress(run.id),
     }
 
