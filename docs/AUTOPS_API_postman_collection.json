@@ -440,6 +440,109 @@
           ]
         }
       ]
+    },
+
+    {
+      "name": "Lab",
+      "item": [
+        {
+          "name": "List Test Sets",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{base_url}}/api/lab/test-sets", "host": ["{{base_url}}"], "path": ["api","lab","test-sets"] },
+            "description": "Admin only. All test sets."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "[\n  {\n    \"id\": 1,\n    \"name\": \"CarDD test\",\n    \"split\": \"test\",\n    \"format\": \"coco\",\n    \"images_dir\": \"C:/data/CarDD_COCO/test2017\",\n    \"labels_path\": \"C:/data/CarDD_COCO/annotations/instances_test2017.json\",\n    \"image_count\": 374,\n    \"instance_count\": 785,\n    \"class_counts\": {\n      \"dent\": 236,\n      \"scratch\": 307,\n      \"crack\": 70,\n      \"glass_shatter\": 71,\n      \"lamp_broken\": 69,\n      \"tire_flat\": 32\n    },\n    \"content_sha256\": \"e9fa175a...\",\n    \"created_at\": \"2027-01-01T10:00:00Z\"\n  }\n]" }
+          ]
+        },
+        {
+          "name": "Register Test Set",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"CarDD test\",\n  \"split\": \"test\",\n  \"images_dir\": \"C:/data/CarDD_COCO/test2017\",\n  \"labels_path\": \"C:/data/CarDD_COCO/annotations/instances_test2017.json\"\n}" },
+            "url": { "raw": "{{base_url}}/api/lab/test-sets", "host": ["{{base_url}}"], "path": ["api","lab","test-sets"] },
+            "description": "Admin only. Registers a labelled folder on the computer of the backend. split is val or test. labels_path is a COCO JSON file or a folder with YOLO polygon files. 400 explains what is wrong with the folder, 409 means the name is taken."
+          },
+          "response": [
+            { "name": "201 Created", "status": "Created", "code": 201,
+              "body": "{\n  \"id\": 1,\n  \"name\": \"CarDD test\",\n  \"split\": \"test\",\n  \"format\": \"coco\",\n  \"images_dir\": \"C:/data/CarDD_COCO/test2017\",\n  \"labels_path\": \"C:/data/CarDD_COCO/annotations/instances_test2017.json\",\n  \"image_count\": 374,\n  \"instance_count\": 785,\n  \"class_counts\": {\n    \"dent\": 236,\n    \"scratch\": 307,\n    \"crack\": 70,\n    \"glass_shatter\": 71,\n    \"lamp_broken\": 69,\n    \"tire_flat\": 32\n  },\n  \"content_sha256\": \"e9fa175a...\",\n  \"created_at\": \"2027-01-01T10:00:00Z\"\n}" }
+          ]
+        },
+        {
+          "name": "Run Options",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{base_url}}/api/lab/options", "host": ["{{base_url}}"], "path": ["api","lab","options"] },
+            "description": "Admin only. Downloaded models and the default settings of a run."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "{\n  \"versions\": [\n    \"V3.0.8.4.226/best.pt\"\n  ],\n  \"iou\": 0.7,\n  \"class_thresholds\": {\n    \"dent\": 0.45,\n    \"scratch\": 0.35,\n    \"crack\": 0.35,\n    \"glass_shatter\": 0.45,\n    \"lamp_broken\": 0.5,\n    \"tire_flat\": 0.65\n  },\n  \"cascade_version\": \"V3.0.8.4.226/best.pt\",\n  \"cascade_bands\": {\n    \"glass_shatter\": [\n      0.05,\n      0.35\n    ],\n    \"lamp_broken\": [\n      0.3,\n      0.65\n    ]\n  }\n}" }
+          ]
+        },
+        {
+          "name": "List Runs",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{base_url}}/api/lab/runs", "host": ["{{base_url}}"], "path": ["api","lab","runs"] },
+            "description": "Admin only. All runs, newest first. AP is a fraction from 0 to 1. progress is filled only for the run that executes now."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "[\n  {\n    \"id\": 1,\n    \"test_set_id\": 1,\n    \"model_version\": \"V3.0.8.4.226/best.pt\",\n    \"status\": \"done\",\n    \"error\": null,\n    \"settings\": {\n      \"imgsz\": null,\n      \"iou\": 0.7,\n      \"conf\": 0.001,\n      \"batch\": 4,\n      \"class_thresholds\": {\n        \"dent\": 0.45,\n        \"scratch\": 0.35,\n        \"crack\": 0.35,\n        \"glass_shatter\": 0.45,\n        \"lamp_broken\": 0.5,\n        \"tire_flat\": 0.65\n      },\n      \"cascade_bands\": null\n    },\n    \"box_ap\": 0.6267,\n    \"mask_ap\": 0.5792,\n    \"progress\": null,\n    \"created_at\": \"2027-01-01T10:05:00Z\",\n    \"finished_at\": \"2027-01-01T10:05:26Z\"\n  }\n]" }
+          ]
+        },
+        {
+          "name": "Start Run",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"test_set_id\": 1,\n  \"model_version\": \"V3.0.8.4.226/best.pt\",\n  \"imgsz\": null,\n  \"iou\": 0.7,\n  \"class_thresholds\": {\n    \"dent\": 0.45,\n    \"scratch\": 0.35,\n    \"crack\": 0.35,\n    \"glass_shatter\": 0.45,\n    \"lamp_broken\": 0.5,\n    \"tire_flat\": 0.65\n  },\n  \"cascade_bands\": null\n}" },
+            "url": { "raw": "{{base_url}}/api/lab/runs", "host": ["{{base_url}}"], "path": ["api","lab","runs"] },
+            "description": "Admin only. Starts a run in the background. Runs execute one at a time. imgsz null means the size the model was trained at. cascade_bands null means no cascade, and the cascade works only with V3.0.8.4.226."
+          },
+          "response": [
+            { "name": "201 Created", "status": "Created", "code": 201,
+              "body": "{\n  \"id\": 1,\n  \"test_set_id\": 1,\n  \"model_version\": \"V3.0.8.4.226/best.pt\",\n  \"status\": \"queued\",\n  \"error\": null,\n  \"settings\": {\n    \"imgsz\": null,\n    \"iou\": 0.7,\n    \"conf\": 0.001,\n    \"batch\": 4,\n    \"class_thresholds\": {\n      \"dent\": 0.45,\n      \"scratch\": 0.35,\n      \"crack\": 0.35,\n      \"glass_shatter\": 0.45,\n      \"lamp_broken\": 0.5,\n      \"tire_flat\": 0.65\n    },\n    \"cascade_bands\": null\n  },\n  \"box_ap\": null,\n  \"mask_ap\": null,\n  \"progress\": null,\n  \"created_at\": \"2027-01-01T10:05:00Z\",\n  \"finished_at\": null\n}" }
+          ]
+        },
+        {
+          "name": "Get Run",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{base_url}}/api/lab/runs/1", "host": ["{{base_url}}"], "path": ["api","lab","runs","1"] },
+            "description": "Admin only. One run with all metrics, hashes, versions and times. The answer here is shortened."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "{\n  \"id\": 1,\n  \"test_set_id\": 1,\n  \"model_version\": \"V3.0.8.4.226/best.pt\",\n  \"status\": \"done\",\n  \"error\": null,\n  \"settings\": {\n    \"imgsz\": null,\n    \"iou\": 0.7,\n    \"conf\": 0.001,\n    \"batch\": 4,\n    \"class_thresholds\": {\n      \"dent\": 0.45,\n      \"scratch\": 0.35,\n      \"crack\": 0.35,\n      \"glass_shatter\": 0.45,\n      \"lamp_broken\": 0.5,\n      \"tire_flat\": 0.65\n    },\n    \"cascade_bands\": null\n  },\n  \"box_ap\": 0.6267,\n  \"mask_ap\": 0.5792,\n  \"progress\": null,\n  \"created_at\": \"2027-01-01T10:05:00Z\",\n  \"finished_at\": \"2027-01-01T10:05:26Z\",\n  \"weights_sha256\": \"0ac6087c...\",\n  \"ultralytics_version\": \"8.4.226\",\n  \"git_commit\": \"58fbeb9e...\"\n}" }
+          ]
+        },
+        {
+          "name": "Compare Runs",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/lab/compare?run_ids=1&run_ids=2&class_name=all&max_fp=50",
+              "host": ["{{base_url}}"], "path": ["api","lab","compare"],
+              "query": [
+                { "key": "run_ids", "value": "1", "description": "First run, the reference" },
+                { "key": "run_ids", "value": "2", "description": "Second run" },
+                { "key": "class_name", "value": "all", "description": "all, or one class" },
+                { "key": "max_fp", "value": "50", "description": "Allowed false positives, 0 to 300" }
+              ]
+            },
+            "description": "Admin only. 2 to 4 finished runs on the same test set, each at the threshold that gives at most max_fp false positives. The intervals are 95% bootstrap intervals over photos. Differences are to the first run. recall_by_fp has 301 values, for 0 to 300 false positives (shortened here)."
+          },
+          "response": [
+            { "name": "200 OK", "status": "OK", "code": 200,
+              "body": "[\n  {\n    \"run_id\": 1,\n    \"threshold\": 0.5982,\n    \"tp\": 409,\n    \"fp\": 50,\n    \"fn\": 376,\n    \"precision\": 0.8911,\n    \"recall\": 0.521,\n    \"f1\": 0.6576,\n    \"recall_interval\": [\n      0.4637,\n      0.5787\n    ],\n    \"f1_interval\": [\n      0.6082,\n      0.7037\n    ],\n    \"f1_difference\": 0.0,\n    \"f1_difference_interval\": [\n      0.0,\n      0.0\n    ],\n    \"recall_by_fp\": [\n      0.1987,\n      0.1987,\n      0.2076\n    ]\n  },\n  {\n    \"run_id\": 2,\n    \"threshold\": 0.665,\n    \"tp\": 338,\n    \"fp\": 50,\n    \"fn\": 447,\n    \"precision\": 0.8711,\n    \"recall\": 0.4306,\n    \"f1\": 0.5763,\n    \"recall_interval\": [\n      0.3776,\n      0.4921\n    ],\n    \"f1_interval\": [\n      0.5246,\n      0.6322\n    ],\n    \"f1_difference\": -0.0813,\n    \"f1_difference_interval\": [\n      -0.1258,\n      -0.0282\n    ],\n    \"recall_by_fp\": [\n      0.1439,\n      0.1452,\n      0.1478\n    ]\n  }\n]" }
+          ]
+        }
+      ]
     }
 
   ],

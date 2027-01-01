@@ -62,6 +62,7 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 - **Role-based access** — regular users see their own sessions only; admin sees everything
 - **Admin dashboard** — live stats, model metrics with training curves, user list, activity logs, feedback inbox
 - **Playground (admin)** — run one photo through V3.0.8.4.226, V2.8.4.226 and V2.8.0.196 side by side, see below
+- **Lab (admin)** — run a model on a labelled test set and compare runs, see below
 - **Activity logging** — every API call logged with user, action, path, status, IP, duration
 - **Feedback system** — star-rated user feedback, visible in admin dashboard
 
@@ -76,6 +77,23 @@ Open `/playground` as an admin and choose one photo.
 
 Download the three models in the Admin Dashboard first.
 
+### Lab
+Open `/lab` as an admin.
+
+1. **Register a test set**: a photo folder on this computer, and its labels (a COCO JSON file, or a folder with YOLO polygon files). Every photo is checked and its SHA-256 is saved. A broken, missing or unlabelled photo is refused. Classes must have the names of the six classes above.
+2. **Start a run**: one model version with your settings (image size, NMS IoU, class thresholds, cascade). Runs work in the background, one at a time.
+3. **Read the run**: box and mask AP, TP/FP/FN per class, a chart over all thresholds, and where the numbers come from (file hashes, settings, versions, git commit).
+4. **Compare 2 to 4 runs** on the same test set. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
+
+Good to know:
+
+- AP comes from Ultralytics `val` and pycocotools (confidence from 0.001, batch 4), so it matches the table above: 62.7 / 57.9 for V3.0.8.4.226 on CarDD test. Detection in the app uses a stricter NMS IoU (0.45), so its AP would be a bit lower.
+- A set is `val` or `test`. Best thresholds are shown only for `val` sets, because nothing is tuned on a test set.
+- AP for small objects is not stable on CarDD test. Glass and tire have one small object each, so one box can change it by 13 points.
+- The raw predictions are saved in `LAB_DIR/runs/{id}/predictions.json.gz`. Photos are linked into `LAB_DIR`, not copied, so `LAB_DIR` must be on the same drive as the photos.
+- A run needs about 4 GB of GPU memory. Detection still works during a run, but it is slower.
+- If the backend stops during a run, the run is marked as failed. Start it again.
+
 ---
 
 ## System Architecture
@@ -83,12 +101,12 @@ Download the three models in the Admin Dashboard first.
 ```
 ┌─────────────────────────────────────────────────────┐
 │                    React Frontend                    │
-│  Detect · History · Playground · Admin Dashboard    │
+│  Detect · History · Playground · Lab · Admin        │
 └────────────────────┬────────────────────────────────┘
                      │ HTTP + Supabase access token (Bearer)
 ┌────────────────────▼────────────────────────────────┐
 │                   FastAPI Backend                    │
-│  Detection · Sessions · Playground · Admin           │
+│  Detection · Sessions · Playground · Lab · Admin     │
 ├──────────────┬──────────────────────────────────────┤
 │  Supabase    │  YOLO26s-seg + ResNet18              │
 │  Auth        │  (Hugging Face:                      │
@@ -105,6 +123,7 @@ Download the three models in the Admin Dashboard first.
 |---|---|
 | Detection | YOLO26s-seg (Ultralytics) |
 | Re-identification | ResNet18 (cosine similarity) |
+| Evaluation | Ultralytics val + pycocotools |
 | Model Hosting | HuggingFace Hub |
 | Backend | FastAPI + SQLAlchemy |
 | Database, Auth, Storage | Supabase |
@@ -125,6 +144,7 @@ autops/
 │   │   │   ├── profile.py       # Username + role of each Supabase user
 │   │   │   ├── detection.py     # Sessions + detections
 │   │   │   ├── feedback.py      # User feedback
+│   │   │   ├── lab.py           # Test sets + evaluation runs
 │   │   │   └── log.py           # Activity logs
 │   │   ├── schemas/             # Pydantic schemas
 │   │   ├── routes/              # API endpoints
@@ -132,9 +152,13 @@ autops/
 │   │   │   ├── detection.py     # Damage detection
 │   │   │   ├── sessions.py      # Session management
 │   │   │   ├── playground.py    # One photo, three models (admin)
+│   │   │   ├── lab.py           # Test sets, runs, comparison (admin)
 │   │   │   └── admin.py         # Admin dashboard
 │   │   ├── services/
 │   │   │   ├── yolo_service.py  # Inference pipeline
+│   │   │   ├── test_set_service.py  # Checks and registers a test set
+│   │   │   ├── eval_service.py  # Executes evaluation runs
+│   │   │   ├── metrics_service.py   # AP, TP/FP/FN, comparison
 │   │   │   ├── auth_service.py  # Checks Supabase access tokens
 │   │   │   └── storage_service.py  # Images in Supabase Storage
 │   │   ├── middleware/
@@ -156,6 +180,7 @@ autops/
 │   │   │   ├── Navbar.jsx
 │   │   │   ├── ProtectedRoute.jsx
 │   │   │   ├── ModelPanel.jsx   # One model in the playground
+│   │   │   ├── LineChart.jsx    # Charts of the lab
 │   │   │   ├── UploadZone.jsx
 │   │   │   ├── ImageEditor.jsx
 │   │   │   └── FeedbackButton.jsx
@@ -163,10 +188,15 @@ autops/
 │   │   │   ├── Home.jsx
 │   │   │   ├── History.jsx
 │   │   │   ├── Playground.jsx
+│   │   │   ├── Lab.jsx          # Runs, new run, test sets
+│   │   │   ├── RunPage.jsx      # One run
+│   │   │   ├── ComparePage.jsx  # 2 to 4 runs
 │   │   │   ├── LoginPage.jsx
 │   │   │   ├── ResetPassword.jsx
 │   │   │   └── AdminDashboard.jsx
-│   │   ├── damageClasses.js     # Class names and colors for the playground
+│   │   ├── damageClasses.js     # Class names and colors for the playground and the lab
+│   │   ├── lab.css              # Styles of the lab pages
+│   │   ├── labFormat.js         # Number formats of the lab pages
 │   │   └── services/
 │   │       ├── api.js           # Backend calls
 │   │       └── supabase.js      # Supabase client (login)
@@ -210,7 +240,7 @@ cd backend
 pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env: DATABASE_URL (Session pooler string), SUPABASE_URL, SUPABASE_SECRET_KEY
+# Edit .env: DATABASE_URL (Session pooler string), SUPABASE_URL, SUPABASE_SECRET_KEY, LAB_DIR
 
 python -m uvicorn app.main:app --port 8000
 ```
@@ -252,6 +282,9 @@ MODEL_CACHE_DIR=./weights
 CONF_THRESHOLD=0.30
 IOU_THRESHOLD=0.45
 DEVICE=0
+
+# Lab: test sets and raw predictions of evaluation runs (same drive as your photos)
+LAB_DIR=../../runs/lab
 ```
 
 `frontend/.env` (these values are public)
@@ -273,6 +306,10 @@ Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS
 | GET | `/api/auth/me` | Own profile |
 | POST | `/api/detect/` | Detect damage |
 | POST | `/api/playground` | One photo through three models (admin, saves nothing) |
+| GET, POST | `/api/lab/test-sets` | List or register test sets (admin) |
+| GET, POST | `/api/lab/runs` | List or start evaluation runs (admin) |
+| GET | `/api/lab/runs/{id}` | One run with its metrics (admin) |
+| GET | `/api/lab/compare` | 2 to 4 runs at the same number of false positives (admin) |
 | GET | `/api/sessions/` | List sessions |
 | GET | `/api/sessions/{id}` | One session, with signed image URLs |
 | POST | `/api/sessions/{id}/images/{det_id}/redetect` | Re-detect after edit |
