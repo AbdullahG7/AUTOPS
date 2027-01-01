@@ -657,7 +657,7 @@ def run_batch_inference(images_data: list) -> dict:
 # ─────────────────────────────────────────────
 
 def predict_test_set(version: str, data_yaml: Path, imgsz: int | None, conf: float, iou: float, batch: int,
-                     out_dir: Path, on_progress) -> dict:
+                     max_det: int, augment: bool, half: bool, out_dir: Path, on_progress) -> dict:
     """
     Raw predictions of one model on a whole test set, through Ultralytics val.
     val prepares the photos and masks differently from predict, and the known CarDD numbers come from val.
@@ -675,6 +675,9 @@ def predict_test_set(version: str, data_yaml: Path, imgsz: int | None, conf: flo
         batch     = batch,
         conf      = conf,
         iou       = iou,
+        max_det   = max_det,
+        augment   = augment,   # test-time augmentation
+        quantize  = 16 if half else None,   # fp16 or fp32 (Ultralytics 8.4 replaced half with quantize)
         device    = DEVICE,
         workers   = 0,
         save_json = True,

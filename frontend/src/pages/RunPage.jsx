@@ -187,7 +187,9 @@ function Provenance({ run }) {
     "Test set SHA-256":    run.test_set_sha256,
     "Photos":              run.test_set.images_dir,
     "Labels":              run.test_set.labels_path,
-    "Settings":            `image size ${settings.imgsz ?? "same as training"}, NMS IoU ${settings.iou}, lowest score ${settings.conf}, batch ${settings.batch}`,
+    "Settings":            `image size ${settings.imgsz ?? "same as training"}, NMS IoU ${settings.iou}, lowest score ${settings.conf}, batch ${settings.batch}, `
+                         + `max ${settings.max_det} boxes per photo, TTA ${settings.augment ? "on" : "off"}, fp16 ${settings.half ? "on" : "off"}, `
+                         + `match IoU ${settings.match_iou}${settings.cascade_bands ? `, specialist keep p ${settings.specialist_keep_p}` : ""}`,
     "Ultralytics":         run.ultralytics_version,
     "AUTOPS commit":       run.git_commit,
     "Raw predictions":     run.predictions_path,

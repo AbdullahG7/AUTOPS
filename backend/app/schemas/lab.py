@@ -64,7 +64,12 @@ class RunRequest(BaseModel):
     test_set_id:      int
     model_version:    str
     imgsz:            Optional[int] = Field(None, ge=32, le=2048, multiple_of=32)   # None: the size the model was trained at
-    iou:              float = Fraction
+    iou:              float = Fraction                      # NMS IoU
+    max_det:          int   = Field(ge=1, le=1000)          # boxes per photo
+    augment:          bool                                  # test-time augmentation
+    half:             bool                                  # fp16
+    match_iou:        float = Field(gt=0, lt=1)             # a box with this IoU or more with a label counts as found
+    specialist_keep_p: float = Fraction
     class_thresholds: Dict[str, float]
     cascade_bands:    Optional[Dict[str, Tuple[float, float]]] = None               # None: no cascade
 
@@ -122,6 +127,9 @@ class LabOptions(BaseModel):
     """What the form for a new run starts with."""
     versions:         List[str]
     iou:              float
+    max_det:          int
+    match_iou:        float
+    specialist_keep_p: float
     class_thresholds: Dict[str, float]
     cascade_version:  str
     cascade_bands:    Dict[str, Tuple[float, float]]

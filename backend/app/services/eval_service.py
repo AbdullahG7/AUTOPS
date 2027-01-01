@@ -75,10 +75,13 @@ def fail_interrupted_runs() -> None:
 
 
 @lru_cache(maxsize=8)
-def matched_boxes(run_id: int, test_set_id: int, predictions_path: str, predictions_sha256: str) -> dict:
+def matched_boxes(run_id: int) -> dict:
     """The matching of a finished run, for the comparison page. A finished run never changes, so it is kept."""
-    predictions = _load_predictions(run_id, predictions_path, predictions_sha256)
-    return metrics.match(test_sets.load_truth(test_set_id), metrics.drop_rejected(predictions))
+    with SessionLocal() as db:
+        run = db.get(EvalRun, run_id)
+        predictions = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
+        kept = metrics.drop_rejected(predictions, run.settings)
+        return metrics.match(test_sets.load_truth(run.test_set_id), kept, run.settings["match_iou"])
 
 
 @lru_cache(maxsize=2)
@@ -137,6 +140,7 @@ def _evaluate(run_id: int) -> None:
     _step(run_id, "Running the model")
     result = yolo.predict_test_set(
         version, test_sets.test_set_dir(test_set_id) / "data.yaml", settings["imgsz"], CONF, settings["iou"], BATCH,
+        settings["max_det"], settings["augment"], settings["half"],
         out_dir, on_progress=lambda fraction: _step(run_id, "Running the model", fraction),
     )
     if result["images_read"] != len(hashes):

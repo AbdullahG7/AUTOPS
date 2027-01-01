@@ -36,7 +36,8 @@ from app.schemas.lab import (
 from app.services import error_service, eval_service, metrics_service, model_service, test_set_service
 from app.services.auth_service import require_admin
 from app.services.yolo_service import (
-    CASCADE_BANDS, CASCADE_MODEL_VERSION, CLASS_CONF_THRESHOLDS, CLASS_NAMES, is_downloaded, list_model_versions,
+    CASCADE_BANDS, CASCADE_MODEL_VERSION, CLASS_CONF_THRESHOLDS, CLASS_NAMES, SPECIALIST_KEEP_P, is_downloaded,
+    list_model_versions,
 )
 
 router = APIRouter(prefix="/api/lab", tags=["Lab"], dependencies=[Depends(require_admin)])
@@ -123,6 +124,9 @@ def get_options():
     return {
         "versions":         [v["version"] for v in list_model_versions() if v["downloaded"]],
         "iou":              eval_service.IOU,
+        "max_det":          metrics_service.MAX_DET,
+        "match_iou":        metrics_service.MATCH_IOU,
+        "specialist_keep_p": SPECIALIST_KEEP_P,
         "class_thresholds": CLASS_CONF_THRESHOLDS,
         "cascade_version":  CASCADE_MODEL_VERSION,
         "cascade_bands":    CASCADE_BANDS,
@@ -141,7 +145,9 @@ def start_run(body: RunRequest, db: DBSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Test set not found")
     if not is_downloaded(body.model_version):
         raise HTTPException(status_code=409, detail=f"Download {body.model_version} in the Admin Dashboard first")
-    settings = body.model_dump(include={"imgsz", "iou", "class_thresholds", "cascade_bands"})
+    settings = body.model_dump(include={
+        "imgsz", "iou", "max_det", "augment", "half", "match_iou", "specialist_keep_p", "class_thresholds", "cascade_bands",
+    })
     return _summary(eval_service.start_run(db, test_set, body.model_version, settings))
 
 
@@ -241,7 +247,9 @@ def compare_runs(
         raise HTTPException(status_code=409, detail="Only finished runs can be compared")
     if len({run.test_set_id for run in runs}) > 1:
         raise HTTPException(status_code=400, detail="Only runs on the same test set can be compared")
-    matched = [eval_service.matched_boxes(r.id, r.test_set_id, r.predictions_path, r.predictions_sha256) for r in runs]
+    if len({run.settings["match_iou"] for run in runs}) > 1:
+        raise HTTPException(status_code=400, detail="Only runs with the same match IoU can be compared: it decides what counts as found")
+    matched = [eval_service.matched_boxes(r.id) for r in runs]
     rows    = metrics_service.compare(matched, class_name, max_fp)
     return [{"run_id": run.id, **row} for run, row in zip(runs, rows)]
 

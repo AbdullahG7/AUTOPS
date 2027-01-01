@@ -140,6 +140,11 @@ function NewRun({ testSets, options, onStarted }) {
   const [version,    setVersion]    = useState("");
   const [imgsz,      setImgsz]      = useState("");
   const [iou,        setIou]        = useState(options.iou);
+  const [maxDet,     setMaxDet]     = useState(options.max_det);
+  const [augment,    setAugment]    = useState(false);
+  const [half,       setHalf]       = useState(false);
+  const [matchIou,   setMatchIou]   = useState(options.match_iou);
+  const [keepP,      setKeepP]      = useState(options.specialist_keep_p);
   const [thresholds, setThresholds] = useState(options.class_thresholds);
   const [cascade,    setCascade]    = useState(false);
   const [bands,      setBands]      = useState(options.cascade_bands);
@@ -155,8 +160,8 @@ function NewRun({ testSets, options, onStarted }) {
     setError("");
     try {
       onStarted(await startRun({
-        test_set_id: testSetId, model_version: version, imgsz: imgsz || null, iou,
-        class_thresholds: thresholds, cascade_bands: useCascade ? bands : null,
+        test_set_id: testSetId, model_version: version, imgsz: imgsz || null, iou, max_det: maxDet, augment, half,
+        match_iou: matchIou, specialist_keep_p: keepP, class_thresholds: thresholds, cascade_bands: useCascade ? bands : null,
       }));
     } catch (e) {
       setError(errorText(e));
@@ -189,6 +194,12 @@ function NewRun({ testSets, options, onStarted }) {
           <input className="lab-input" type="number" min="32" max="2048" step="32" placeholder="Same as training" value={imgsz} onChange={(e) => setImgsz(e.target.value)} />
         </label>
         <label>NMS IoU{number(iou, setIou)}</label>
+        <label>Max boxes per photo
+          <input className="lab-input" type="number" min="1" max="1000" step="1" required value={maxDet} onChange={(e) => setMaxDet(e.target.value)} />
+        </label>
+        <label title="A box with this IoU or more with a label counts as found. COCO AP does not use it.">Match IoU (TP/FP/F1){number(matchIou, setMatchIou)}</label>
+        <label className="check"><input type="checkbox" checked={augment} onChange={(e) => setAugment(e.target.checked)} />Test-time augmentation (slower)</label>
+        <label className="check"><input type="checkbox" checked={half} onChange={(e) => setHalf(e.target.checked)} />Half precision (fp16)</label>
 
         <details className="wide">
           <summary>Class thresholds</summary>
@@ -204,6 +215,7 @@ function NewRun({ testSets, options, onStarted }) {
           <input type="checkbox" checked={useCascade} disabled={!canCascade} onChange={(e) => setCascade(e.target.checked)} />
           Use the cascade (only {shortVersion(options.cascade_version)})
         </label>
+        {useCascade && <label>Specialist keep p{number(keepP, setKeepP)}</label>}
         {useCascade && Object.entries(bands).map(([name, [low, high]]) => (
           <div key={name} className="lab-form wide">
             <label>{CLASS_LABELS[name]} band from{number(low, (v) => setBands({ ...bands, [name]: [v, high] }))}</label>

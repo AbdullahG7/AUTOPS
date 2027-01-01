@@ -18,7 +18,7 @@ from app.services import metrics_service as metrics
 from app.services.yolo_service import CLASS_NAMES
 
 SIZES      = {name: limits for name, limits in zip(("small", "medium", "large"), metrics.AREA_RANGES[1:])}   # CarDD sizes
-BAD_IOU    = 0.1     # a box of the right class from here to MATCH_IOU fits badly
+BAD_IOU    = 0.1     # a box of the right class from here to the match IoU of the run fits badly
 MIN_SCORE  = 0.05    # a box with a lower score is noise and explains nothing. Same start as the playground
 PAGE_SIZE  = 24
 TILE_PX    = 360
@@ -38,11 +38,11 @@ def find_errors(truth: dict, predictions: list, settings: dict, box_only: bool) 
         predictions = [{k: v for k, v in d.items() if k != "segmentation"} for d in predictions]
     bands   = settings["cascade_bands"] or {}
     start   = {name: metrics.lowest_score(name, settings["class_thresholds"], bands) for name in CLASS_NAMES}
-    kept    = metrics.drop_rejected(predictions)
+    kept    = metrics.drop_rejected(predictions, settings)
     visible = lambda d: d["score"] >= start[_name(d)]
 
     found_objects, right_boxes = set(), set()
-    for name, m in metrics.match(truth, kept).items():
+    for name, m in metrics.match(truth, kept, settings["match_iou"]).items():
         hit = m["hit"] & (m["score"] >= start[name])
         found_objects.update(m["object"][hit].tolist())
         right_boxes.update(m["box"][hit].tolist())
@@ -58,23 +58,24 @@ def find_errors(truth: dict, predictions: list, settings: dict, box_only: bool) 
         if d["score"] >= MIN_SCORE and id(d) not in shown:
             photos[d["image_id"]]["hidden"].append(d)
 
-    errors = [error for photo in photos.values() for error in _photo_errors(photo)]
+    errors = [error for photo in photos.values() for error in _photo_errors(photo, settings)]
     errors.sort(key=lambda e: (-e["score"], e["image_id"]))
     return {"photos": photos, "errors": errors}
 
 
-def _photo_errors(photo: dict) -> list:
+def _photo_errors(photo: dict, settings: dict) -> list:
     errors, mixed_up = [], {}   # mixed_up: object id -> the box that gives it the wrong class
+    match_iou = settings["match_iou"]
 
     for box in sorted(photo["wrong"], key=lambda d: -d["score"]):
         same    = [a for a in photo["found"] + photo["missed"] if a["category_id"] == box["category_id"]]
         others  = [a for a in photo["missed"] if a["category_id"] != box["category_id"] and a["id"] not in mixed_up]
         other, other_iou = _best(box, others)
         label, label_iou = _best(box, same)
-        if other_iou >= metrics.MATCH_IOU:
+        if other_iou >= match_iou:
             mixed_up[other["id"]] = box
             reason, label = "wrong_class", other
-        elif label_iou >= metrics.MATCH_IOU:
+        elif label_iou >= match_iou:
             reason = "second_box"     # a free object would be a match, so this one has its box already
         elif label_iou >= BAD_IOU:
             reason = "bad_fit"
@@ -84,13 +85,13 @@ def _photo_errors(photo: dict) -> list:
 
     for label in photo["missed"]:
         same = lambda boxes: [d for d in boxes if d["category_id"] == label["category_id"]]
-        hidden = [d for d in same(photo["hidden"]) if _best(label, [d])[1] >= metrics.MATCH_IOU]
+        hidden = [d for d in same(photo["hidden"]) if _best(label, [d])[1] >= match_iou]
         bad, bad_iou = _best(label, same(photo["wrong"]))
         if label["id"] in mixed_up:
             reason, box = "wrong_class", mixed_up[label["id"]]
         elif hidden:
             box    = max(hidden, key=lambda d: d["score"])
-            reason = "below_threshold" if metrics.drop_rejected([box]) else "rejected"
+            reason = "rejected" if metrics.rejected(box, settings) else "below_threshold"
         elif bad_iou >= BAD_IOU:
             reason, box = "bad_fit", bad
         else:

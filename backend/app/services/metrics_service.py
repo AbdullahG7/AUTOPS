@@ -13,7 +13,7 @@ import numpy as np
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
-from app.services.yolo_service import CLASS_NAMES, SPECIALIST_KEEP_P
+from app.services.yolo_service import CLASS_NAMES
 
 AREA_RANGES = [[0, 1e10], [0, 128**2], [128**2, 256**2], [256**2, 1e10]]   # all, small, medium, large (CarDD paper)
 AP_NAMES    = ["AP", "AP50", "AP75", "AP_S", "AP_M", "AP_L"]
@@ -21,20 +21,31 @@ MEANS       = {   # means over some classes, to compare test sets that do not ha
     "4_classes": ("crack", "dent", "glass_shatter", "scratch"),
     "3_classes": ("crack", "glass_shatter", "scratch"),           # without dent: test1000 labels broken lamps as dent
 }
-MATCH_IOU   = 0.5
+MATCH_IOU   = 0.5     # default of a new run: the box IoU a box needs with a label to count as found
+MAX_DET     = 300     # default of a new run: Ultralytics val keeps at most this many boxes per photo
 THRESHOLDS  = [round(0.01 * i, 2) for i in range(1, 100)]
 MAX_FP      = 300     # end of the recall curve on the comparison page
 RESAMPLES   = 1000    # bootstrap
 
 
-def drop_rejected(predictions: list) -> list:
-    """Predictions without the boxes a specialist rejected. Only a run with the cascade has p on its boxes."""
-    return [d for d in predictions if d.get("p") is None or d["p"] >= SPECIALIST_KEEP_P]
+def rejected(d: dict, settings: dict) -> bool:
+    """A glass or lamp box inside its cascade band whose specialist p is below the keep p of the run."""
+    bands = settings["cascade_bands"] or {}
+    name  = CLASS_NAMES[d["category_id"] - 1]
+    if name not in bands:
+        return False
+    low, high = bands[name]
+    return low <= d["score"] < high and d["p"] < settings["specialist_keep_p"]   # every box in a band has p
+
+
+def drop_rejected(predictions: list, settings: dict) -> list:
+    """Predictions without the boxes a specialist rejected."""
+    return [d for d in predictions if not rejected(d, settings)]
 
 
 def run_metrics(truth: dict, predictions: list, settings: dict, split: str, box_only: bool) -> dict:
-    kept    = drop_rejected(predictions)
-    matched = match(truth, kept)
+    kept    = drop_rejected(predictions, settings)
+    matched = match(truth, kept, settings["match_iou"])
     sweep   = {name: _sweep(m) for name, m in matched.items()}
     bands   = settings["cascade_bands"] or {}
     return {
@@ -100,9 +111,9 @@ def _ap(precision: np.ndarray) -> dict:
 
 # ── Matching ───────────────────────────────────────────────────────────────
 
-def match(truth: dict, predictions: list) -> dict:
+def match(truth: dict, predictions: list, match_iou: float) -> dict:
     """
-    Greedy matching per photo and class: the best score first, box IoU >= 0.5, every object once.
+    Greedy matching per photo and class: the best score first, box IoU >= match_iou, every object once.
     Returns for each class the boxes from the highest to the lowest score, and the objects per photo.
     "box" and "object" are positions in predictions and in truth["annotations"]. object is -1 without a match.
     A box keeps its match when boxes with a lower score are removed, so one matching serves every threshold.
@@ -124,7 +135,7 @@ def match(truth: dict, predictions: list) -> dict:
             if free.any():
                 overlap = np.where(free, iou(d["bbox"], labelled), 0)
                 best    = int(overlap.argmax())
-                if overlap[best] >= MATCH_IOU:
+                if overlap[best] >= match_iou:
                     free[best], matched = False, in_photo[best][0]
             rows[category_id].append((d["score"], matched >= 0, image_index[image_id], i, matched))
 
