@@ -17,6 +17,7 @@ pillow==10.0.1
 
 # ── ML / Detection ────────────────────────────────────────────────────────
 ultralytics==8.4.226
+pycocotools==2.0.11
 huggingface-hub==1.15.0
 torch==2.5.1
 torchvision==0.20.1

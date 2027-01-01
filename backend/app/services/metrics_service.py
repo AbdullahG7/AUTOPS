@@ -1,0 +1,233 @@
+"""
+metrics_service.py
+------------------
+All numbers of an evaluation run. Everything is computed from the ground truth and the raw predictions
+(both in COCO format). No model, no database and no files here.
+"""
+
+import contextlib
+import io
+from collections import Counter, defaultdict
+
+import numpy as np
+from pycocotools.coco import COCO
+from pycocotools.cocoeval import COCOeval
+
+from app.services.yolo_service import CLASS_NAMES, SPECIALIST_KEEP_P
+
+AREA_RANGES = [[0, 1e10], [0, 128**2], [128**2, 256**2], [256**2, 1e10]]   # all, small, medium, large (CarDD paper)
+AP_NAMES    = ["AP", "AP50", "AP75", "AP_S", "AP_M", "AP_L"]
+MATCH_IOU   = 0.5
+THRESHOLDS  = [round(0.01 * i, 2) for i in range(1, 100)]
+MAX_FP      = 300     # end of the recall curve on the comparison page
+RESAMPLES   = 1000    # bootstrap
+
+
+def drop_rejected(predictions: list) -> list:
+    """Predictions without the boxes a specialist rejected. Only a run with the cascade has p on its boxes."""
+    return [d for d in predictions if d.get("p") is None or d["p"] >= SPECIALIST_KEEP_P]
+
+
+def run_metrics(truth: dict, predictions: list, settings: dict, split: str) -> dict:
+    kept    = drop_rejected(predictions)
+    matched = match(truth, kept)
+    sweep   = {name: _sweep(m) for name, m in matched.items()}
+    bands   = settings["cascade_bands"] or {}
+    return {
+        "coco_ap":         coco_ap(truth, kept),
+        "operating_point": _operating_point(matched, settings["class_thresholds"], bands),
+        "sweep":           {"thresholds": THRESHOLDS, "classes": sweep},
+        # Thresholds are tuned on val only, never on a test set.
+        "best_thresholds": _best_thresholds(sweep, bands) if split == "val" else None,
+    }
+
+
+# ── COCO AP ────────────────────────────────────────────────────────────────
+
+def coco_ap(truth: dict, predictions: list) -> dict:
+    """Box and mask AP from pycocotools, as fractions. None: no labelled object in that class or size."""
+    if not predictions:
+        raise ValueError("The model found nothing on this test set, so there is no AP")
+    result = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        coco = COCO()
+        coco.dataset = truth
+        coco.createIndex()
+        found = coco.loadRes([dict(d) for d in predictions])   # loadRes writes into the dicts
+        for iou_type in ("bbox", "segm"):
+            evaluation = COCOeval(coco, found, iou_type)
+            evaluation.params.areaRng = AREA_RANGES
+            evaluation.evaluate()
+            evaluation.accumulate()
+            evaluation.summarize()
+            precision = evaluation.eval["precision"][:, :, :, 0, -1]   # IoU x recall x class, all sizes, 100 boxes
+            per_class = {}
+            for k, category_id in enumerate(evaluation.params.catIds):
+                values = precision[:, :, k]
+                per_class[CLASS_NAMES[category_id - 1]] = float(values.mean()) if (values > -1).all() else None
+            result[iou_type] = {
+                **{name: float(v) if v > -1 else None for name, v in zip(AP_NAMES, evaluation.stats)},
+                "classes": per_class,
+            }
+    return result
+
+
+# ── Matching ───────────────────────────────────────────────────────────────
+
+def match(truth: dict, predictions: list) -> dict:
+    """
+    Greedy matching per photo and class: the best score first, box IoU >= 0.5, every object once.
+    Returns for each class the boxes from the highest to the lowest score, and the objects per photo.
+    A box keeps its match when boxes with a lower score are removed, so one matching serves every threshold.
+    """
+    image_index = {image["id"]: i for i, image in enumerate(truth["images"])}
+    objects, boxes = defaultdict(list), defaultdict(list)
+    for a in truth["annotations"]:
+        objects[a["category_id"], a["image_id"]].append(a["bbox"])
+    for d in predictions:
+        boxes[d["category_id"], d["image_id"]].append(d)
+
+    rows = defaultdict(list)
+    for (category_id, image_id), found in boxes.items():
+        labelled = np.array(objects.get((category_id, image_id), []), dtype=float).reshape(-1, 4)
+        free     = np.ones(len(labelled), dtype=bool)
+        for d in sorted(found, key=lambda d: -d["score"]):
+            hit = False
+            if free.any():
+                iou  = np.where(free, _iou(d["bbox"], labelled), 0)
+                best = int(iou.argmax())
+                if iou[best] >= MATCH_IOU:
+                    free[best], hit = False, True
+            rows[category_id].append((d["score"], hit, image_index[image_id]))
+
+    result = {}
+    for category_id, name in enumerate(CLASS_NAMES, 1):
+        ordered = sorted(rows[category_id], key=lambda row: -row[0])
+        per_image = Counter({image_index[i]: len(a) for (c, i), a in objects.items() if c == category_id})
+        result[name] = {
+            "score":   np.array([r[0] for r in ordered], dtype=float),
+            "hit":     np.array([r[1] for r in ordered], dtype=bool),
+            "image":   np.array([r[2] for r in ordered], dtype=int),
+            "objects": np.array([per_image[i] for i in range(len(image_index))]),
+        }
+    return result
+
+
+def _iou(box: list, others: np.ndarray) -> np.ndarray:
+    """IoU of one [x, y, w, h] box with many."""
+    x, y, w, h = box
+    width  = np.clip(np.minimum(x + w, others[:, 0] + others[:, 2]) - np.maximum(x, others[:, 0]), 0, None)
+    height = np.clip(np.minimum(y + h, others[:, 1] + others[:, 3]) - np.maximum(y, others[:, 1]), 0, None)
+    inter  = width * height
+    return inter / (w * h + others[:, 2] * others[:, 3] - inter)
+
+
+# ── Operating point and sweep ──────────────────────────────────────────────
+
+def scores(tp: int, fp: int, objects: int) -> dict:
+    """Precision is None without boxes, recall is None without objects."""
+    return {
+        "tp": tp, "fp": fp, "fn": objects - tp,
+        "precision": tp / (tp + fp) if tp + fp else None,
+        "recall":    tp / objects if objects else None,
+        "f1":        2 * tp / (tp + fp + objects) if tp + fp + objects else None,
+    }
+
+
+def _operating_point(matched: dict, thresholds: dict, bands: dict) -> dict:
+    """TP, FP and FN at the thresholds of the run. With the cascade, glass and lamp start at the bottom of their band."""
+    result, total = {}, [0, 0, 0]
+    for name, m in matched.items():
+        shown = m["score"] >= (bands[name][0] if name in bands else thresholds[name])
+        tp    = int((m["hit"] & shown).sum())
+        row   = (tp, int(shown.sum()) - tp, int(m["objects"].sum()))
+        result[name] = scores(*row)
+        total = [a + b for a, b in zip(total, row)]
+    return {"classes": result, "all": scores(*total)}
+
+
+def _sweep(m: dict) -> dict:
+    """TP and FP of one class at every threshold."""
+    shown = [m["score"] >= t for t in THRESHOLDS]
+    return {
+        "objects": int(m["objects"].sum()),
+        "tp":      [int((m["hit"] & s).sum()) for s in shown],
+        "fp":      [int((~m["hit"] & s).sum()) for s in shown],
+    }
+
+
+def _best_thresholds(sweep: dict, bands: dict) -> dict:
+    """The threshold with the best F1 per class. The cascade classes have a band, not a threshold."""
+    best = {}
+    for name, s in sweep.items():
+        if name not in bands and s["objects"]:
+            f1 = [scores(tp, fp, s["objects"])["f1"] for tp, fp in zip(s["tp"], s["fp"])]
+            i  = int(np.argmax(f1))
+            best[name] = {"threshold": THRESHOLDS[i], "f1": f1[i]}
+    return best
+
+
+# ── Comparison at the same number of false positives ───────────────────────
+
+def compare(runs: list, class_name: str, max_fp: int) -> list:
+    """
+    Compare runs on one test set at the same number of false positives.
+    runs: the match() result of each run. class_name: one class, or "all" (one threshold for all classes).
+    The intervals are 95% bootstrap intervals over photos. Every run sees the same resamples.
+    """
+    curves  = [_error_curve(_pool(m.values()) if class_name == "all" else m[class_name]) for m in runs]
+    photos  = len(curves[0]["objects"])
+    weights = np.random.default_rng(0).multinomial(photos, np.full(photos, 1 / photos), size=RESAMPLES)
+
+    f1_samples, rows = [], []
+    for curve in curves:
+        tp, fp, threshold = _at_max_fp(curve, np.ones(photos, dtype=int), max_fp)
+        sampled = [_at_max_fp(curve, w, max_fp)[:2] + (int(w @ curve["objects"]),) for w in weights]
+        sampled = [scores(*s) for s in sampled]
+        f1_samples.append(np.array([s["f1"] or 0.0 for s in sampled]))
+        rows.append({
+            "threshold":       threshold,
+            **scores(tp, fp, int(curve["objects"].sum())),
+            "recall_interval": _interval(np.array([s["recall"] or 0.0 for s in sampled])),
+            "f1_interval":     _interval(f1_samples[-1]),
+            "recall_by_fp":    _recall_by_fp(curve),
+        })
+    for row, samples in zip(rows, f1_samples):   # difference to the first run
+        row["f1_difference"]          = (row["f1"] or 0.0) - (rows[0]["f1"] or 0.0)
+        row["f1_difference_interval"] = _interval(samples - f1_samples[0])
+    return rows
+
+
+def _pool(classes) -> dict:
+    classes = list(classes)
+    joined  = {k: np.concatenate([m[k] for m in classes]) for k in ("score", "hit", "image")}
+    order   = np.argsort(-joined["score"], kind="stable")
+    return {**{k: v[order] for k, v in joined.items()}, "objects": sum(m["objects"] for m in classes)}
+
+
+def _error_curve(m: dict) -> dict:
+    """A threshold cannot split boxes with the same score, so only the last box of each score is a possible cut."""
+    return {**m, "cuts": np.flatnonzero(np.diff(m["score"], append=-1.0))}
+
+
+def _at_max_fp(curve: dict, photo_weights: np.ndarray, max_fp: int) -> tuple:
+    """(TP, FP, threshold) at the lowest threshold that gives at most max_fp false positives."""
+    w    = photo_weights[curve["image"]]
+    fp   = np.cumsum(w * ~curve["hit"])[curve["cuts"]]
+    i    = int(np.searchsorted(fp, max_fp, side="right")) - 1
+    if i < 0:
+        return 0, 0, None
+    cut = curve["cuts"][i]
+    return int((w * curve["hit"])[:cut + 1].sum()), int(fp[i]), float(curve["score"][cut])
+
+
+def _recall_by_fp(curve: dict) -> list:
+    """Recall at 0, 1, 2 ... MAX_FP false positives."""
+    fp      = np.cumsum(~curve["hit"])[curve["cuts"]]
+    tp      = np.concatenate([[0], np.cumsum(curve["hit"])[curve["cuts"]]])
+    objects = int(curve["objects"].sum())
+    return [float(tp[i] / objects) if objects else 0.0 for i in np.searchsorted(fp, np.arange(MAX_FP + 1), side="right")]
+
+
+def _interval(values: np.ndarray) -> list:
+    return [float(v) for v in np.percentile(values, [2.5, 97.5])]
