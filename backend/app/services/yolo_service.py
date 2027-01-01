@@ -1,5 +1,6 @@
 from huggingface_hub import hf_hub_download, list_repo_files, try_to_load_from_cache
 from ultralytics import YOLO
+from ultralytics.utils.ops import scale_masks
 from sklearn.metrics.pairwise import cosine_similarity
 from dotenv import load_dotenv
 import torchvision.models as models
@@ -30,7 +31,7 @@ CLASS_NAMES = [
     "glass_shatter", "lamp_broken", "tire_flat"
 ]
 
-# ── Damage class colors ───────────────────────
+# ── Damage class colors (R, G, B) ─────────────
 CLASS_COLORS = {
     "dent":          (255, 99,  71),
     "scratch":       (30,  144, 255),
@@ -392,6 +393,18 @@ def _predict(version: str, img: np.ndarray, conf: float):
     )[0]
 
 
+def _photo_mask(mask: torch.Tensor, img_shape: tuple) -> np.ndarray:
+    """Binary mask in photo pixels. The model's mask includes the grey padding, scale_masks removes it."""
+    scaled = scale_masks(mask[None, None].float(), img_shape[:2])[0, 0]
+    return (scaled > 0.5).cpu().numpy().astype(np.uint8)
+
+
+def _mask_contours(binary_mask: np.ndarray) -> list:
+    """Outer outlines of a binary mask, in photo pixels."""
+    contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    return list(contours)
+
+
 def run_inference(image_bytes: bytes, filename: str) -> dict:
     """
     Full pipeline:
@@ -415,7 +428,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
     clean      = img.copy()   # undrawn photo for specialist crops (img gets masks and labels)
 
     boxes = results.boxes
-    masks = results.masks     # segmentation masks (may be None)
+    masks = results.masks     # segmentation masks, one per box (None when there are no boxes)
 
     if boxes is not None:
         for i, box in enumerate(boxes):
@@ -430,7 +443,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
 
             x1, y1, x2, y2 = box.xyxy[0].tolist()
             bbox            = [round(x1,2), round(y1,2), round(x2,2), round(y2,2)]
-            color           = CLASS_COLORS.get(class_name, (255, 255, 255))
+            color           = CLASS_COLORS[class_name][::-1]   # OpenCV draws in BGR
 
             severity = calculate_severity(
                 confidence = confidence,
@@ -450,40 +463,9 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
             })
 
             # ── Draw mask overlay ──────────────────────────────────────────
-            mask_drawn = False
-            if masks is not None and i < len(masks.data):
-                try:
-                    # masks.data[i] is a float tensor (H x W), values 0-1
-                    mask_np = masks.data[i].cpu().numpy()
-
-                    # Resize mask to original image size
-                    mask_resized = cv2.resize(
-                        mask_np,
-                        (img.shape[1], img.shape[0]),
-                        interpolation=cv2.INTER_NEAREST
-                    )
-
-                    # Binary mask
-                    binary_mask = (mask_resized > 0.5).astype(np.uint8)
-
-                    # Fill mask area with class color on overlay
-                    overlay[binary_mask == 1] = color
-
-                    # Draw mask contour for crisp edges
-                    contours, _ = cv2.findContours(
-                        binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-                    )
-                    cv2.drawContours(img, contours, -1, color, 2)
-
-                    mask_drawn = True
-                except Exception:
-                    pass
-
-            # ── Fallback: draw bounding box if no mask ────────────────────
-            if not mask_drawn:
-                cv2.rectangle(img,
-                             (int(x1), int(y1)),
-                             (int(x2), int(y2)), color, 2)
+            binary_mask = _photo_mask(masks.data[i], img.shape)
+            overlay[binary_mask == 1] = color
+            cv2.drawContours(img, _mask_contours(binary_mask), -1, color, 2)
 
             # ── Draw label ────────────────────────────────────────────────
             label     = f"{class_name} {confidence:.2f} [{severity['label']}]"
