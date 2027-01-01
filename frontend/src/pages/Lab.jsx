@@ -229,14 +229,14 @@ function TestSets({ testSets, onRegistered }) {
       <details open={testSets.length === 0}>
         <summary>Register a test set</summary>
         <p className="lab-note" style={{ marginBottom: "0.6rem" }}>
-          The folder stays where it is. Labels are a COCO JSON file or a folder with YOLO polygon files.
+          The folder stays where it is. Labels are a COCO .json file, or the .yaml file of a YOLO-seg dataset.
           Choose “val” only for photos you may tune thresholds on.
         </p>
         <form className="lab-form" onSubmit={submit}>
           <label>Name<input {...field("name")} /></label>
           <label>Split<select {...field("split")}><option>test</option><option>val</option></select></label>
           <label className="wide">Photo folder on this computer<input {...field("images_dir")} /></label>
-          <label className="wide">Labels: JSON file or folder<input {...field("labels_path")} /></label>
+          <label className="wide">Labels: .json or .yaml file<input {...field("labels_path")} /></label>
           <div className="wide">
             <button className="lab-button" disabled={sending}>{sending ? "Checking every photo…" : "Register"}</button>
             {error && <p role="alert" className="lab-error" style={{ marginTop: "0.5rem" }}>{error}</p>}
