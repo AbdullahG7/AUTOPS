@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import LineChart from "../components/LineChart";
 import { getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { errorText, percent, ratio, runName } from "../labFormat";
+import { errorText, percent, ratio, runName, shortVersion } from "../labFormat";
 import "../lab.css";
 
 export default function RunPage() {
@@ -27,7 +27,7 @@ export default function RunPage() {
       {run && (
         <>
           <h1>{runName(run)}</h1>
-          <p className="lab-note">{run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, {run.test_set.instance_count} objects</p>
+          <p className="lab-note">{run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, {run.test_set.instance_count} objects. <Link to={`/lab/models/${shortVersion(run.model_version)}`}>About this model</Link></p>
           {run.status === "failed" && <p role="alert" className="lab-error">This run failed. {run.error}</p>}
           {!finished && <p role="status" className="lab-note">{run.progress ? `${run.progress.step} ${Math.round(100 * run.progress.fraction)}%` : "Waiting for the runs before it"}</p>}
           {run.metrics && (

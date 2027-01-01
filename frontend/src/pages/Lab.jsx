@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getLabOptions, getRuns, getTestSets, registerTestSet, startRun } from "../services/api";
+import { getLabOptions, getModels, getRuns, getTestSets, registerTestSet, startRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
 import { errorText, percent, runName, shortVersion } from "../labFormat";
 import "../lab.css";
@@ -8,13 +8,13 @@ import "../lab.css";
 const MAX_COMPARED = 4;
 
 export default function Lab() {
-  const [lab,      setLab]      = useState(null);   // { testSets, options, runs }
+  const [lab,      setLab]      = useState(null);   // { testSets, options, runs, models }
   const [selected, setSelected] = useState([]);     // run ids to compare, the first one is the reference
   const [error,    setError]    = useState("");
 
   useEffect(() => {
-    Promise.all([getTestSets(), getLabOptions(), getRuns()])
-      .then(([testSets, options, runs]) => setLab({ testSets, options, runs }))
+    Promise.all([getTestSets(), getLabOptions(), getRuns(), getModels()])
+      .then(([testSets, options, runs, models]) => setLab({ testSets, options, runs, models }))
       .catch((e) => setError(errorText(e)));
   }, []);
 
@@ -35,6 +35,7 @@ export default function Lab() {
       {lab && (
         <>
           <RunList runs={lab.runs} testSets={lab.testSets} selected={selected} onSelect={setSelected} />
+          <Models models={lab.models} />
           <NewRun testSets={lab.testSets} options={lab.options}
             onStarted={(run) => setLab((now) => ({ ...now, runs: [run, ...now.runs] }))} />
           <TestSets testSets={lab.testSets}
@@ -88,6 +89,22 @@ function RunList({ runs, testSets, selected, onSelect }) {
             : <button className="lab-button" disabled>Compare</button>}
         </>
       )}
+    </section>
+  );
+}
+
+// ── Models ─────────────────────────────────────────────────────────────────
+
+function Models({ models }) {
+  return (
+    <section className="lab-card">
+      <h2>Models</h2>
+      <div className="lab-filters">
+        {models.map(({ version, downloaded }) => downloaded
+          ? <Link key={version} to={`/lab/models/${shortVersion(version)}`}>{shortVersion(version)}</Link>
+          : <span key={version} className="lab-note">{shortVersion(version)} (not downloaded)</span>)}
+      </div>
+      <p className="lab-note" style={{ marginTop: "0.6rem" }}>Training settings, curves, runs and notes of each model. Download models in the Admin Dashboard.</p>
     </section>
   );
 }
