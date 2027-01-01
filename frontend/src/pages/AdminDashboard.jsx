@@ -470,7 +470,7 @@ export default function AdminDashboard() {
                     <div style={{overflowX:"auto",marginBottom:"1.25rem"}}>
                       <table className="adm-table">
                         <thead><tr>
-                          <th>Model</th><th>Best epoch</th><th>Box mAP50</th><th>Box mAP50-95</th>
+                          <th>Model</th><th>Saved epoch</th><th>Box mAP50</th><th>Box mAP50-95</th>
                           <th>Mask mAP50</th><th>Mask mAP50-95</th><th>Precision</th><th>Recall</th>
                         </tr></thead>
                         <tbody>
@@ -510,7 +510,7 @@ export default function AdminDashboard() {
                       ))}
                     </div>
                     <p style={{fontSize:"0.75rem",color:"var(--text-muted)",marginBottom:"0.75rem"}}>
-                      {m.epochs} epochs · best epoch {m.best_epoch} (by {m.has_mask ? "mask" : "box"} mAP50-95){m.has_mask ? "" : " · detection only"}
+                      {m.epochs} epochs · epoch {m.best_epoch} is saved in best.pt, and the numbers below are from it{m.has_mask ? "" : " · detection only"}
                     </p>
                     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(130px,1fr))",gap:"0.6rem",marginBottom:"1.25rem"}}>
                       {[["Box mAP50","mAP50_box"],["Box mAP50-95","mAP50_95_box"],["Mask mAP50","mAP50_mask"],

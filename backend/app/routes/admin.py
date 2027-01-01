@@ -315,14 +315,17 @@ def switch_model(body: dict, _=Depends(require_admin)):
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 def _load_metrics() -> dict:
-    """Load training metrics from results CSV files."""
+    """
+    Load training metrics from results CSV files. "best" is the epoch that is saved in best.pt.
+    Ultralytics chooses it by box and mask together, so it is not always the epoch with the best mask mAP.
+    """
     results = {}
 
-    csv_map = {
-        "V3.0.8.4.226/best.pt": Path(__file__).parent.parent / "data" / "results_V3.0.8.4.226.csv",
-        "V2.8.4.226/best.pt":   Path(__file__).parent.parent / "data" / "results_V2.8.4.226.csv",
-        "V2.8.0.196/best.pt":   Path(__file__).parent.parent / "data" / "results_v2.csv",
-        "V1.8.0.196/best.pt":   Path(__file__).parent.parent / "data" / "results_v1.csv",
+    csv_map = {   # version: (file, epoch in best.pt)
+        "V3.0.8.4.226/best.pt": (Path(__file__).parent.parent / "data" / "results_V3.0.8.4.226.csv", 49),
+        "V2.8.4.226/best.pt":   (Path(__file__).parent.parent / "data" / "results_V2.8.4.226.csv", 50),
+        "V2.8.0.196/best.pt":   (Path(__file__).parent.parent / "data" / "results_v2.csv", 50),
+        "V1.8.0.196/best.pt":   (Path(__file__).parent.parent / "data" / "results_v1.csv", 49),
     }
 
     def pct(row, key):
@@ -330,7 +333,7 @@ def _load_metrics() -> dict:
         v = row.get(key, "")
         return round(float(v) * 100, 2) if v != "" else None
 
-    for version, csv_path in csv_map.items():
+    for version, (csv_path, saved_epoch) in csv_map.items():
         if not csv_path.exists():
             continue
         with open(csv_path, newline="") as f:
@@ -339,8 +342,7 @@ def _load_metrics() -> dict:
             continue
 
         has_mask = "metrics/mAP50-95(M)" in rows[0]
-        main_key = "metrics/mAP50-95(M)" if has_mask else "metrics/mAP50-95(B)"
-        best     = max(rows, key=lambda r: float(r[main_key]))
+        best     = next(r for r in rows if int(float(r["epoch"])) == saved_epoch)
 
         def point(r):
             return {
@@ -355,7 +357,7 @@ def _load_metrics() -> dict:
 
         results[version] = {
             "epochs":     len(rows),
-            "best_epoch": int(float(best["epoch"])),
+            "best_epoch": saved_epoch,
             "has_mask":   has_mask,
             "best":       point(best),
             "curve":      [point(r) for r in rows],
