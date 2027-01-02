@@ -158,13 +158,15 @@ def _ap(precision: np.ndarray) -> dict:
 # (dents), or several boxes inside one big label (scratches), it counts found damage as FP and FN.
 # The overlap rule looks at the area instead. It is shown next to the COCO numbers, never instead of them.
 
-def overlap_counts(truth: dict, predictions: list, settings: dict, box_only: bool, share: float) -> dict:
+def overlap_verdicts(truth: dict, predictions: list, settings: dict, box_only: bool, share: float) -> dict:
     """
-    Per class, at the thresholds of the run (predictions: the kept boxes, settings: the applied thresholds):
+    The verdict on every shown box and every label, per photo and class, at the thresholds of the run
+    (predictions: the kept boxes, settings: the applied thresholds). From the highest score down:
     - a box is a duplicate if at least `share` of it lies under higher-scored shown boxes of its class,
-    - else it is right if at least `share` of it lies on labels of its class,
+    - else it is right if at least `share` of it lies on labels of its class, else wrong,
     - a label is found if at least `share` of it lies under shown boxes of its class.
     Masks are compared, or boxes on a box-only test set.
+    Returns {"boxes": {id(box): verdict}, "labels": {label id: found}}; the keys are the dicts given in.
     """
     bands  = settings["cascade_bands"] or {}
     shown  = [d for d in predictions if d["score"] >= lowest_score(CLASS_NAMES[d["category_id"] - 1], settings["class_thresholds"], bands)]
@@ -175,33 +177,42 @@ def overlap_counts(truth: dict, predictions: list, settings: dict, box_only: boo
     for d in shown:
         boxes[d["image_id"], d["category_id"]].append(d)
 
-    rows = {name: Counter() for name in CLASS_NAMES}
+    box_verdicts, label_found = {}, {}
     for image_id, category_id in set(labels) | set(boxes):
         image = images[image_id]
-        area  = lambda item: _area_mask(item, image, box_only)
-        label_masks = [area(a) for a in labels[image_id, category_id]]
+        label_masks = [area_mask(a, image, box_only) for a in labels[image_id, category_id]]
         on_labels   = np.any(label_masks, axis=0) if label_masks else None
         covered     = np.zeros((image["height"], image["width"]), dtype=bool)
-        row = rows[CLASS_NAMES[category_id - 1]]
         for d in sorted(boxes[image_id, category_id], key=lambda d: -d["score"]):
-            m    = area(d)
+            m    = area_mask(d, image, box_only)
             size = m.sum()
             if size and (m & covered).sum() / size >= share:
-                row["duplicate"] += 1
+                box_verdicts[id(d)] = "duplicate"
             elif size and on_labels is not None and (m & on_labels).sum() / size >= share:
-                row["right"] += 1
+                box_verdicts[id(d)] = "right"
             else:
-                row["wrong"] += 1
+                box_verdicts[id(d)] = "wrong"
             covered |= m
-        for m in label_masks:
+        for a, m in zip(labels[image_id, category_id], label_masks):
             size = m.sum()
-            row["found" if size and (m & covered).sum() / size >= share else "missed"] += 1
+            label_found[a["id"]] = bool(size) and (m & covered).sum() / size >= share
+    return {"boxes": box_verdicts, "labels": label_found}
 
+
+def overlap_counts(truth: dict, predictions: list, settings: dict, box_only: bool, share: float) -> dict:
+    """The overlap verdicts counted per class, with precision, recall and F1."""
+    verdicts = overlap_verdicts(truth, predictions, settings, box_only, share)
+    rows = {name: Counter() for name in CLASS_NAMES}
+    for d in predictions:
+        if id(d) in verdicts["boxes"]:
+            rows[CLASS_NAMES[d["category_id"] - 1]][verdicts["boxes"][id(d)]] += 1
+    for a in truth["annotations"]:
+        rows[CLASS_NAMES[a["category_id"] - 1]]["found" if verdicts["labels"][a["id"]] else "missed"] += 1
     result = {name: _overlap_scores(row) for name, row in rows.items()}
     return {"share": share, "classes": result, "all": _overlap_scores(sum(rows.values(), Counter()))}
 
 
-def _area_mask(item: dict, image: dict, box_only: bool) -> np.ndarray:
+def area_mask(item: dict, image: dict, box_only: bool) -> np.ndarray:
     """The pixels of a label or a box: its mask, or its box on a box-only test set."""
     h, w = image["height"], image["width"]
     if box_only:

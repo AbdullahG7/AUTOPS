@@ -5,11 +5,11 @@ import { DrawingLegend } from "../components/PhotoDrawing";
 import PhotoView from "../components/PhotoView";
 import { getErrors, getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { KINDS, REASONS, SIZES } from "../errorReasons";
+import { KINDS, REASONS, RULES, SIZES } from "../errorReasons";
 import { errorText, runName } from "../labFormat";
 import "../lab.css";
 
-const START = { kind: "fp", class_name: "all", reason: "all", size: "all", min_conf: "0", max_conf: "1", page: "1" };
+const START = { rule: "match", share: "0.5", kind: "fp", class_name: "all", reason: "all", size: "all", min_conf: "0", max_conf: "1", page: "1" };
 
 export default function ErrorsPage() {
   const { runId } = useParams();
@@ -46,7 +46,7 @@ export default function ErrorsPage() {
 
       {found && (
         <>
-          <Filters matchIou={run?.settings.match_iou} filters={filters} page={found.page} onChange={change} />
+          <Filters matchIou={run?.settings.match_iou} filters={filters} page={found.page} onChange={(values) => change({ ...values, ...(values.rule ? { reason: "all" } : {}) })} />
           <section className="lab-card" style={{ opacity: found.query === query ? 1 : 0.5 }}>
             <DrawingLegend />
             {found.page.total === 0 && <p className="lab-note">No errors with these filters.</p>}
@@ -57,17 +57,21 @@ export default function ErrorsPage() {
           </section>
         </>
       )}
-      {open && <PhotoView runId={runId} tile={open} onClose={() => setOpen(null)} />}
+      {open && <PhotoView runId={runId} tile={open} rule={filters.rule} share={filters.share} onClose={() => setOpen(null)} />}
     </main>
   );
 }
 
-// matchIou: the box IoU from which a box counts as found, a setting of the run.
-const notes = (matchIou) => ({
+// matchIou: the box IoU from which a box counts as found, a setting of the run. share: the overlap rule's share, a page setting.
+const notes = (matchIou, rule, share) => rule === "match" ? {
   fp:        `The model shows a box, but it matches no label of that class (box IoU under ${matchIou}). The size is the mask of the model, or its box on a box-only test set.`,
   fn:        "There is a label, but no matching box. The confidence is the best box of the model on it, or 0 without one.",
   confusion: `The place is right (box IoU ${matchIou} or more), but the class is wrong. These errors are also in the other two lists.`,
-});
+} : {
+  fp:        `Less than ${share} of the box lies on labels of its class, or it lies mostly under a higher box of its class (a duplicate). One box over several labels, or several boxes on one label, is no error here.`,
+  fn:        `Less than ${share} of the label lies under boxes of its class. The confidence is the best box on it, or 0 without one.`,
+  confusion: `At least ${share} of the box lies on a label of another class. These errors are also in the other two lists.`,
+};
 
 function Filters({ filters, page, matchIou, onChange }) {
   const select = (label, name, options) => (
@@ -88,12 +92,24 @@ function Filters({ filters, page, matchIou, onChange }) {
 
   return (
     <section className="lab-card">
+      <div className="lab-filters" style={{ marginBottom: "0.8rem" }}>
+        <div className="error-tabs" role="group" aria-label="Rule">
+          {Object.entries(RULES).map(([rule, label]) => (
+            <button key={rule} aria-pressed={filters.rule === rule} onClick={() => onChange({ rule })}>{label}</button>
+          ))}
+        </div>
+        {filters.rule === "overlap" && (
+          <label>Overlap share
+            <input className="lab-input" type="number" min="0.05" max="0.95" step="0.05" value={filters.share} onChange={(e) => onChange({ share: e.target.value })} />
+          </label>
+        )}
+      </div>
       <div className="error-tabs" role="group" aria-label="Kind of error">
         {Object.entries(KINDS).map(([kind, label]) => (
           <button key={kind} aria-pressed={filters.kind === kind} onClick={() => onChange({ kind, reason: "all" })}>{label} ({page.counts[kind]})</button>
         ))}
       </div>
-      <p className="lab-note" style={{ margin: "0.7rem 0" }}>{matchIou != null && notes(matchIou)[filters.kind]}</p>
+      <p className="lab-note" style={{ margin: "0.7rem 0" }}>{matchIou != null && notes(matchIou, filters.rule, filters.share)[filters.kind]}</p>
       <div className="lab-filters">
         {select("Class", "class_name", CLASS_LABELS)}
         {filters.kind !== "confusion" && select("Reason", "reason", reasons)}

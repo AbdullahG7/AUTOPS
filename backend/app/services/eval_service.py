@@ -107,14 +107,14 @@ def run_overlap(run_id: int, share: float) -> dict:
 
 
 @lru_cache(maxsize=2)
-def run_errors(run_id: int) -> dict:
-    """The errors of a finished run, for the error page. Kept for the same reason."""
+def run_errors(run_id: int, rule: str, share: float) -> dict:
+    """The errors of a finished run by one rule, for the error page. Kept for the same reason."""
     with SessionLocal() as db:
         run = db.get(EvalRun, run_id)
         predictions  = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
         truth, shown = metrics.measured_part(test_sets.load_truth(run.test_set_id), predictions, run.settings)
         settings     = {**run.settings, **metrics.applied_thresholds(run.settings, run.metrics["tuned"])}
-        return errors.find_errors(truth, shown, settings, run.test_set.box_only)
+        return errors.find_errors(truth, shown, settings, run.test_set.box_only, rule, share)
 
 
 def _load_predictions(run_id: int, path: str, sha256: str) -> list:

@@ -10,7 +10,7 @@ import { errorText } from "../labFormat";
 const same = (a, b) => b && a.class_name === b.class_name && a.bbox.join() === b.bbox.join();
 
 // The full photo of one tile, with every label and every box the run shows. The error of the tile has thick lines.
-export default function PhotoView({ runId, tile, onClose }) {
+export default function PhotoView({ runId, tile, rule, share, onClose }) {
   const dialog = useRef(null);
   const [photo,      setPhoto]      = useState(null);
   const [error,      setError]      = useState("");
@@ -19,8 +19,8 @@ export default function PhotoView({ runId, tile, onClose }) {
 
   useEffect(() => { dialog.current.showModal(); }, []);
   useEffect(() => {
-    getErrorPhoto(runId, tile.image_id).then(setPhoto).catch((e) => setError(errorText(e)));
-  }, [runId, tile.image_id]);
+    getErrorPhoto(runId, tile.image_id, rule, share).then(setPhoto).catch((e) => setError(errorText(e)));
+  }, [runId, tile.image_id, rule, share]);
 
   const labels = photo?.labels.map((item) => ({ ...item, verdict: item.right ? "found" : "missed" }));
   const boxes  = photo?.boxes.map((item) => ({ ...item, verdict: item.right ? "correct" : "false positive" }));

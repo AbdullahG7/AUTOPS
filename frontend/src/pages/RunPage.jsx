@@ -184,7 +184,11 @@ function OverlapTable({ run }) {
     getOverlap(run.id, share).then((found) => { setOverlap(found); setError(""); }).catch((e) => setError(errorText(e)));
   }, [run.id, share]);
 
-  const cells = (row) => [row.right, row.wrong, row.duplicate, row.found, row.missed, ratioCell(row.precision), ratioCell(row.recall), ratioCell(row.f1)];
+  const link  = (count, name, kind) => ({ text: String(count), node: <Link to={`/lab/runs/${run.id}/errors?rule=overlap&share=${share}&kind=${kind}&class_name=${name}`}>{count}</Link> });
+  const cells = (row, name) => [
+    row.right, link(row.wrong + row.duplicate, name, "fp"), row.duplicate, row.found, link(row.missed, name, "fn"),
+    ratioCell(row.precision), ratioCell(row.recall), ratioCell(row.f1),
+  ];
   return (
     <section className="lab-card">
       <h2>By overlap instead of one-to-one matching</h2>
@@ -199,12 +203,12 @@ function OverlapTable({ run }) {
           caption={`Results of ${modelNames([run])[0]} per class on ${testSetText(run.test_set)} by the overlap rule (share ${overlap.share}), at the same thresholds as the table above.`}
           source={sourceText([run])}
           columns={[
-            { label: "Class", text: true }, { label: "Right boxes" }, { label: "Wrong boxes" }, { label: "Duplicates" },
+            { label: "Class", text: true }, { label: "Right boxes" }, { label: "Wrong boxes (with duplicates)" }, { label: "Of them duplicates" },
             { label: "Found labels" }, { label: "Missed labels" }, { label: "Precision" }, { label: "Recall" }, { label: "F1" },
           ]}
           rows={[
-            ...Object.keys(CLASS_LABELS).map((name) => ({ key: name, cells: [CLASS_LABELS[name], ...cells(overlap.classes[name])] })),
-            { key: "all", total: true, cells: ["All", ...cells(overlap.all)] },
+            ...Object.keys(CLASS_LABELS).map((name) => ({ key: name, cells: [CLASS_LABELS[name], ...cells(overlap.classes[name], name)] })),
+            { key: "all", total: true, cells: ["All", ...cells(overlap.all, "all")] },
           ]} />
       ) : !error && <p className="lab-note">Comparing the masks…</p>}
       <p className="lab-note">
@@ -215,7 +219,8 @@ function OverlapTable({ run }) {
         {run.test_set.box_only ? " This is a box-only test set, so boxes are compared." : " Masks are compared."}
       </p>
       <p className="lab-note">
-        Use it to see how much of the error is only box style. COCO AP and the table above stay the numbers to compare with other work.
+        Click a count to see those errors by this rule. Use it to see how much of the error is only box style.
+        COCO AP and the table above stay the numbers to compare with other work.
       </p>
     </section>
   );

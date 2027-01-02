@@ -28,9 +28,13 @@ TILE_MIN   = 160     # photo pixels, so a tiny object still has context
 
 # ── Finding and explaining ─────────────────────────────────────────────────
 
-def find_errors(truth: dict, predictions: list, settings: dict, box_only: bool) -> dict:
+RULES = ("match", "overlap")   # one-to-one COCO matching, or the overlap rule of metrics_service
+
+
+def find_errors(truth: dict, predictions: list, settings: dict, box_only: bool, rule: str, share: float) -> dict:
     """
-    All errors at the thresholds of the run, the surest ones first.
+    All errors at the thresholds of the run, the surest ones first, by the COCO matching or by the overlap rule
+    (share: how much of a box or label must overlap; the overlap rule only).
     Returns also the photos, the objects and the shown boxes, for the full photo view.
     On a box-only test set the masks of the model are left out, so nothing has a mask.
     """
@@ -42,10 +46,15 @@ def find_errors(truth: dict, predictions: list, settings: dict, box_only: bool) 
     visible = lambda d: d["score"] >= start[_name(d)]
 
     found_objects, right_boxes = set(), set()
-    for name, m in metrics.match(truth, kept, settings["match_iou"]).items():
-        hit = m["hit"] & (m["score"] >= start[name])
-        found_objects.update(m["object"][hit].tolist())
-        right_boxes.update(m["box"][hit].tolist())
+    if rule == "match":
+        for name, m in metrics.match(truth, kept, settings["match_iou"]).items():
+            hit = m["hit"] & (m["score"] >= start[name])
+            found_objects.update(m["object"][hit].tolist())
+            right_boxes.update(m["box"][hit].tolist())
+    else:
+        verdicts      = metrics.overlap_verdicts(truth, kept, settings, box_only, share)
+        found_objects = {i for i, a in enumerate(truth["annotations"]) if verdicts["labels"][a["id"]]}
+        right_boxes   = {i for i, d in enumerate(kept) if verdicts["boxes"].get(id(d)) == "right"}
 
     photos = {image["id"]: {**image, "found": [], "missed": [], "right": [], "wrong": [], "hidden": []} for image in truth["images"]}
     for i, a in enumerate(truth["annotations"]):
@@ -58,7 +67,11 @@ def find_errors(truth: dict, predictions: list, settings: dict, box_only: bool) 
         if d["score"] >= MIN_SCORE and id(d) not in shown:
             photos[d["image_id"]]["hidden"].append(d)
 
-    errors = [error for photo in photos.values() for error in _photo_errors(photo, settings)]
+    if rule == "match":
+        errors = [error for photo in photos.values() for error in _photo_errors(photo, settings)]
+    else:
+        duplicates = {box_id for box_id, verdict in verdicts["boxes"].items() if verdict == "duplicate"}
+        errors = [error for photo in photos.values() for error in _overlap_errors(photo, settings, box_only, share, duplicates)]
     errors.sort(key=lambda e: (-e["score"], e["image_id"]))
     return {"photos": photos, "errors": errors}
 
@@ -94,6 +107,31 @@ def _photo_errors(photo: dict, settings: dict) -> list:
             reason = "rejected" if metrics.rejected(box, settings) else "below_threshold"
         elif bad_iou >= BAD_IOU:
             reason, box = "bad_fit", bad
+        else:
+            reason, box = "not_found", None
+        errors.append(_error("fn", label["category_id"], reason, label, box))
+    return errors
+
+
+def _overlap_errors(photo: dict, settings: dict, box_only: bool, share: float, duplicates: set) -> list:
+    """The errors of one photo by the overlap rule, with the reason that the overlap itself shows."""
+    mask    = lambda item: metrics.area_mask(item, photo, box_only)
+    on      = lambda item, others: max(((o, (mask(item) & mask(o)).sum() / max(mask(item).sum(), 1)) for o in others), key=lambda x: x[1], default=(None, 0.0))
+    labels  = photo["found"] + photo["missed"]
+    errors  = []
+    for box in sorted(photo["wrong"], key=lambda d: -d["score"]):
+        if id(box) in duplicates:
+            errors.append(_error("fp", box["category_id"], "duplicate", None, box))
+            continue
+        other, part = on(box, [a for a in labels if a["category_id"] != box["category_id"]])
+        errors.append(_error("fp", box["category_id"], *(("wrong_class", other) if part >= share else ("no_label", None)), box))
+    for label in photo["missed"]:
+        hidden, hidden_part = on(label, [d for d in photo["hidden"] if d["category_id"] == label["category_id"]])
+        other, other_part   = on(label, [d for d in photo["right"] + photo["wrong"] if d["category_id"] != label["category_id"]])
+        if hidden_part >= share:
+            reason, box = ("rejected" if metrics.rejected(hidden, settings) else "below_threshold"), hidden
+        elif other_part >= share:
+            reason, box = "wrong_class", other
         else:
             reason, box = "not_found", None
         errors.append(_error("fn", label["category_id"], reason, label, box))

@@ -120,8 +120,8 @@ export async function getErrors(runId, query) {
   return data;
 }
 
-export async function getErrorPhoto(runId, imageId) {
-  const { data } = await api.get(`/api/lab/runs/${runId}/photos/${imageId}`);
+export async function getErrorPhoto(runId, imageId, rule, share) {
+  const { data } = await api.get(`/api/lab/runs/${runId}/photos/${imageId}`, { params: { rule, share } });
   return data;
 }
 

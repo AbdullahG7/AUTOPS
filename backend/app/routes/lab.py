@@ -270,6 +270,8 @@ def _photo_folder(run: EvalRun) -> Path:
 @router.get("/runs/{run_id}/errors", response_model=ErrorPage)
 def get_errors(
     kind:       Literal["fp", "fn", "confusion"],
+    rule:       Literal[error_service.RULES]           = "match",   # COCO matching, or the overlap rule
+    share:      float                                  = Query(0.5, gt=0, lt=1),
     class_name: Literal[("all", *CLASS_NAMES)]         = "all",
     reason:     str                                    = "all",
     size:       Literal[("all", *error_service.SIZES)] = "all",
@@ -278,7 +280,7 @@ def get_errors(
     page:       int                                    = Query(1, ge=1),
     run:        EvalRun                                = Depends(_finished_run),
 ):
-    found    = eval_service.run_errors(run.id)
+    found    = eval_service.run_errors(run.id, rule, round(share, 2))
     selected = error_service.select(found["errors"], kind, class_name, reason, size, min_conf, max_conf)
     start    = (page - 1) * error_service.PAGE_SIZE
     shown    = selected["errors"][start:start + error_service.PAGE_SIZE]
@@ -298,8 +300,13 @@ def get_overlap(share: float = Query(0.5, gt=0, lt=1), run: EvalRun = Depends(_f
 
 
 @router.get("/runs/{run_id}/photos/{image_id}", response_model=ErrorPhoto)
-def get_photo(image_id: int, run: EvalRun = Depends(_finished_run)):
-    photos = eval_service.run_errors(run.id)["photos"]
+def get_photo(
+    image_id: int,
+    rule:     Literal[error_service.RULES] = "match",
+    share:    float                        = Query(0.5, gt=0, lt=1),
+    run:      EvalRun                      = Depends(_finished_run),
+):
+    photos = eval_service.run_errors(run.id, rule, round(share, 2))["photos"]
     if image_id not in photos:
         raise HTTPException(status_code=404, detail="Photo not found")
     return error_service.full_photo(photos[image_id], _photo_folder(run))
