@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import DataTable from "../components/DataTable";
 import LineChart from "../components/LineChart";
 import { getModel, saveModelNotes } from "../services/api";
-import { errorText, modelNames, percentCell, ratio, testSetName } from "../labFormat";
+import { errorText, modelNames, percentCell, ratio, testSetName, usesCascade } from "../labFormat";
 import "../lab.css";
 
 export default function ModelPage() {
@@ -150,7 +150,7 @@ function ModelRuns({ name, runs, sha256 }) {
           rows={runs.map((run, i) => ({
             key: run.id, note: `run ${run.id}`, pageOnly: run.status !== "done",
             cells: [
-              { text: names[i], node: <Link to={`/lab/runs/${run.id}`}>#{run.id}{run.settings.cascade_bands && " + cascade"}</Link> },
+              { text: names[i], node: <Link to={`/lab/runs/${run.id}`}>#{run.id}{usesCascade(run) && " + cascade"}</Link> },
               testSetName(run.test_set), run.test_set.split,
               percentCell(run.box_ap), percentCell(run.mask_ap),
               run.status + (run.weights_sha256 && run.weights_sha256 !== sha256 ? ", with another model file" : ""),

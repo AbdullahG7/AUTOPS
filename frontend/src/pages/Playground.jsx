@@ -71,7 +71,8 @@ export default function Playground() {
 
         {photo && (
           <div className={`pg-grid ${loading ? "busy" : ""}`}>
-            {photo.models.map((model) => <ModelPanel key={model.version} model={model} photo={photo} />)}
+            {/* A panel starts again when the app settings of its model come from another run */}
+            {photo.models.map((model) => <ModelPanel key={`${model.version} ${model.source_run_id}`} model={model} photo={photo} />)}
           </div>
         )}
       </main>

@@ -8,7 +8,10 @@ export const interval     = ([low, high], format = ratio) => `${format(low)} to 
 const DATE_TIME = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 export const dateTime = (value) => DATE_TIME.format(new Date(value));
 
-export const runName = (run) => `#${run.id} ${shortVersion(run.model_version)}${run.settings.cascade_bands ? " + cascade" : ""}`;
+// A test run with bands, or a split run that tested its tuned bands. A tune run never shows its numbers with the cascade.
+export const usesCascade = (run) => Boolean(run.settings.cascade_bands || run.settings.split?.test_with_bands);
+
+export const runName = (run) => `#${run.id} ${shortVersion(run.model_version)}${usesCascade(run) ? " + cascade" : ""}`;
 
 // Names for a reader of the thesis. The run number stays only when two runs would have the same name.
 export function modelNames(runs) {
