@@ -12,6 +12,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
     "axios": "^1.16.0",
+    "fflate": "^0.8.4",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-dropzone": "^15.0.0",

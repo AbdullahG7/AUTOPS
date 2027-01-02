@@ -24,6 +24,17 @@ export function textWidth(text, size) {
 
 // Draw a React <svg> element at this size in pixels and save it as a PNG file.
 export async function savePng(element, width, height, file) {
+  downloadBlob(await pngBlob(element, width, height), file);
+}
+
+export function downloadBlob(blob, file) {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: file });
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+// Draw a React <svg> element at this size in pixels, as a PNG blob.
+export async function pngBlob(element, width, height) {
   const box  = document.createElement("div");
   const root = createRoot(box);
   flushSync(() => root.render(element));
@@ -45,9 +56,7 @@ export async function savePng(element, width, height, file) {
     canvas.getContext("2d").drawImage(image, 0, 0, width, height);
     const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!png) throw new Error("The browser could not make the PNG");
-    const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(png), download: file });
-    link.click();
-    URL.revokeObjectURL(link.href);
+    return png;
   } finally {
     URL.revokeObjectURL(url);
   }

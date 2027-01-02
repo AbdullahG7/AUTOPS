@@ -13,7 +13,7 @@ const SPECIAL = {
 };
 
 const oneLine = (text) => String(text).replace(/\s+/g, " ");
-const escape  = (text) => oneLine(text).replace(/[\\{}#$%&_~^<>–−²]/g, (c) => SPECIAL[c]);
+export const escape = (text) => oneLine(text).replace(/[\\{}#$%&_~^<>–−²]/g, (c) => SPECIAL[c]);
 
 export function cellText(cell) {
   if (typeof cell !== "object") return String(cell);
