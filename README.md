@@ -69,13 +69,13 @@ AUTOPS is not just an inference wrapper. It is a complete, production-ready syst
 ### Playground
 Open `/playground` as an admin and choose one photo.
 
-- Each model runs once, at the image size it was trained at, and returns every box from confidence 0.05.
-- Each model has its own six class sliders. They filter the stored boxes in the browser, so no model runs again.
-- V3.0.8.4.226 has a switch for the specialist cascade. For every box in a cascade band you see the crop, the specialist's p, and if the box was kept or rejected.
-- With the default settings you see the same boxes as in normal detection.
+- Each model runs once with its app settings (see "Use in app" below) and returns every box from confidence 0.05.
+- Each model has its own six class sliders. They start at its app thresholds and filter the stored boxes in the browser, so no model runs again.
+- A model with cascade bands has a switch for the specialist cascade. For every box in a cascade band you see the crop, the specialist's p, and if the box was kept or rejected.
+- With the starting settings you see the same boxes as in normal detection with that model.
 - Nothing is saved: no session and no photo.
 
-Download the three models in the Admin Dashboard first.
+Download the three models in the Admin Dashboard and give each of them app settings first.
 
 ### Lab
 Open `/lab` as an admin.
@@ -87,7 +87,8 @@ Open `/lab` as an admin.
    - **Split run** (any dataset): the photos are split at random (a share and a seed you choose) before anything is tuned. It tunes on one part and reports numbers only for the other part. The photos it tuned on are saved in the run, so a later test run can't use its settings on them.
 3. **Read the run**: box and mask AP, TP/FP/FN per class, a chart over all thresholds, and where the numbers come from (file hashes, settings, versions, git commit). Next to the COCO counts, an **overlap rule** table shows how much of the error is only box style: a box is right if most of it lies on labels of its class, a label is found if most of it lies under boxes of its class, and a box mostly under a higher-scored box of its class is a duplicate (wrong). The share is a page setting (default 0.5); masks are compared, boxes on a box-only dataset. COCO AP stays the number to compare with other work.
 4. **Look at the errors**: click a class, an FP or an FN. You see false positives, missed objects and confusions as picture tiles, with labels in blue and boxes of the model in orange. Every tile says why it is an error. Filter by class, reason, size and confidence, and click a tile for the full photo.
-5. **Compare 2 to 4 test or split runs** measured on the same photos (the same test set, and the same split or none). Tune runs are not compared. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
+5. **Use in app**: on a finished run, this button makes the app and the playground run that model with the run's settings: the thresholds (and cascade bands) it measured its numbers at, and its detection settings (image size, NMS IoU, max boxes, TTA, fp16, keep p). The thresholds hold only with those. A model without app settings does not run, and the Admin Dashboard can't switch to it. The run can't be deleted while the app uses it.
+6. **Compare 2 to 4 test or split runs** measured on the same photos (the same test set, and the same split or none). Tune runs are not compared. Every run gets the threshold that gives the same number of false positives. The 95% intervals show if the test set is large enough to tell the runs apart.
 
 Each model also has its own page (`/lab/models/V3.0.8.4.226`): architecture, training settings and curves from the model file, its lab runs, your notes, and the Hugging Face link.
 
@@ -313,8 +314,6 @@ SUPABASE_SECRET_KEY=sb_secret_...
 HF_REPO_ID=abdullahg7/AUTOPS-yolo_models
 MODEL_VERSION=V3.0.8.4.226/best.pt
 MODEL_CACHE_DIR=./weights
-CONF_THRESHOLD=0.30
-IOU_THRESHOLD=0.45
 DEVICE=0
 
 # Lab: test sets and raw predictions of evaluation runs (same drive as your photos)
@@ -345,6 +344,8 @@ Full Postman collection: [`docs/AUTOPS_API_postman_collection.json`](docs/AUTOPS
 | GET | `/api/lab/runs/{id}` | One run with its metrics (admin) |
 | GET | `/api/lab/runs/{id}/errors` | Errors of a run as picture tiles (admin) |
 | GET | `/api/lab/runs/{id}/photos/{image_id}` | One photo with all labels and boxes (admin) |
+| GET | `/api/lab/app-settings` | The settings the app runs each model with (admin) |
+| PUT | `/api/lab/app-settings/from-run/{id}` | Use in app: copy a finished run's settings (admin) |
 | GET | `/api/lab/compare` | 2 to 4 runs at the same number of false positives (admin) |
 | GET | `/api/lab/models` | All model versions (admin) |
 | GET | `/api/lab/models/{name}` | One model: training, runs, notes (admin) |

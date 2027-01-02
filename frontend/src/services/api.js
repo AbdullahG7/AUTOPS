@@ -110,6 +110,16 @@ export async function getRun(runId) {
   return data;
 }
 
+export async function getAppSettings() {
+  const { data } = await api.get("/api/lab/app-settings");
+  return data;
+}
+
+export async function useInApp(runId) {
+  const { data } = await api.put(`/api/lab/app-settings/from-run/${runId}`);
+  return data;
+}
+
 export async function getOverlap(runId, share) {
   const { data } = await api.get(`/api/lab/runs/${runId}/overlap`, { params: { share } });
   return data;

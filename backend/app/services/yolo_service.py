@@ -21,8 +21,6 @@ load_dotenv()
 HF_REPO_ID      = os.getenv("HF_REPO_ID",      "abdullahg7/AUTOPS-yolo_models")
 MODEL_VERSION   = os.getenv("MODEL_VERSION",   "V3.0.8.4.226/best.pt")
 MODEL_CACHE_DIR = os.getenv("MODEL_CACHE_DIR", "./weights")
-CONF_THRESHOLD  = float(os.getenv("CONF_THRESHOLD", 0.35))
-IOU_THRESHOLD   = float(os.getenv("IOU_THRESHOLD",  0.45))
 DEVICE_ENV      = os.getenv("DEVICE", "0")
 DEVICE          = "cpu" if DEVICE_ENV == "cpu" else int(DEVICE_ENV)
 
@@ -56,37 +54,25 @@ DAMAGE_WEIGHTS = {
     "tire_flat":     0.85,
 }
 
-# ── Per-class confidence thresholds ───────────
-CLASS_CONF_THRESHOLDS = {
-    "glass_shatter": 0.45,   # tuned on CarDD val (Dec 2026): F1 0.981 -> 0.993
-    "lamp_broken":   0.50,   # tuned on CarDD val (Dec 2026): F1 0.851 -> 0.862
-    "dent":          0.45,   # raised: door handle confusion
-    "scratch":       0.35,
-    "crack":         0.35,
-    "tire_flat":     0.65,
-}
+# ── Settings of a model ───────────────────────
+# Every function that runs a damage model takes its settings: the dict app_settings_service gives,
+# copied from a lab run. class_thresholds: one per class. cascade_bands: None, or a band per specialist class:
+# a box with t_low <= conf < t_high is checked by a YOLO26n-cls specialist and kept from specialist_keep_p.
+# imgsz, iou (NMS), max_det, augment, half (fp16): the detection settings the thresholds hold with.
 
-# ── Specialist cascade (V3.0.8.4.226 only) ────
-# lamp_broken / glass_shatter boxes with t_low <= conf < t_high are checked by a
-# YOLO26n-cls specialist. Bands tuned on CarDD val (runs/cascade/cascade_val.json).
-CASCADE_MODEL_VERSION = "V3.0.8.4.226/best.pt"
-CASCADE_BANDS = {
-    "glass_shatter": (0.05, 0.35),
-    "lamp_broken":   (0.30, 0.65),
-}
+# ── Specialist cascade ────────────────────────
 SPECIALIST_FILES = {
     "glass_shatter": "specialists/glass_shatter/best.pt",
     "lamp_broken":   "specialists/lamp_broken/best.pt",
 }
 SPECIALIST_IMGSZ  = 224
 SPECIALIST_MARGIN = 0.2    # context added on each side of the box
-SPECIALIST_KEEP_P = 0.5
 
 # ── Playground ────────────────────────────────
-# Models shown side by side. Each runs once at PLAYGROUND_CONF (the bottom of the lowest
-# cascade band). The page then filters the raw boxes, so moving a slider runs no model.
+# Models shown side by side. Each runs once with its settings, down to PLAYGROUND_CONF (or lower, if its
+# settings start lower). The page then filters the raw boxes, so moving a slider runs no model.
 PLAYGROUND_VERSIONS = ["V3.0.8.4.226/best.pt", "V2.8.4.226/best.pt", "V2.8.0.196/best.pt"]
-PLAYGROUND_CONF     = min(t_low for t_low, _ in CASCADE_BANDS.values())
+PLAYGROUND_CONF     = 0.05
 
 # ── Singleton model instances ─────────────────
 _damage_models = {}    # version -> YOLO (our fine-tuned CarDD models)
@@ -341,16 +327,14 @@ def calculate_severity(
 # Specialist Cascade
 # ─────────────────────────────────────────────
 
-def _cascade_active(version: str) -> bool:
-    """The bands were tuned on V3.0.8.4.226's scores, so the cascade runs only with that model."""
-    return version == CASCADE_MODEL_VERSION
+def lowest_score(name: str, thresholds: dict, bands: dict) -> float:
+    """A box of this class is shown from this score. With the cascade, glass and lamp start at the bottom of their band."""
+    return bands[name][0] if name in bands else thresholds[name]
 
 
-def _predict_conf(version: str) -> float:
-    """Lowest score the detector must return: the lowest cascade band reaches below CONF_THRESHOLD."""
-    if _cascade_active(version):
-        return min(CONF_THRESHOLD, min(t_low for t_low, _ in CASCADE_BANDS.values()))
-    return CONF_THRESHOLD
+def _predict_conf(settings: dict) -> float:
+    """Lowest score the detector must return for these settings."""
+    return min(lowest_score(name, settings["class_thresholds"], settings["cascade_bands"] or {}) for name in CLASS_NAMES)
 
 
 def _crop_for_specialist(img: np.ndarray, bbox: list) -> np.ndarray:
@@ -378,20 +362,24 @@ def specialist_p(class_name: str, img: np.ndarray, bbox: list) -> tuple:
     return float(probs.data[index]), crop
 
 
-def _cascade_decision(class_name: str, confidence: float, img: np.ndarray, bbox: list) -> dict:
-    """Cascade verdict for a lamp_broken / glass_shatter box. p and crop are None outside the band."""
-    t_low, t_high = CASCADE_BANDS[class_name]
+def _cascade_decision(settings: dict, class_name: str, confidence: float, img: np.ndarray, bbox: list) -> dict:
+    """Cascade verdict for a box of a class with a band. p and crop are None outside the band."""
+    t_low, t_high = settings["cascade_bands"][class_name]
     if not t_low <= confidence < t_high:
         return {"keep": confidence >= t_high, "p": None, "crop": None}
     p, crop = specialist_p(class_name, img, bbox)
-    return {"keep": p >= SPECIALIST_KEEP_P, "p": p, "crop": crop}
+    return {"keep": p >= settings["specialist_keep_p"], "p": p, "crop": crop}
 
 
-def _keep_detection(version: str, class_name: str, confidence: float, img: np.ndarray, bbox: list) -> bool:
-    """Per-class threshold, or the specialist cascade for lamp_broken / glass_shatter on V3.0.8.4.226."""
-    if _cascade_active(version) and class_name in CASCADE_BANDS:
-        return _cascade_decision(class_name, confidence, img, bbox)["keep"]
-    return confidence >= CLASS_CONF_THRESHOLDS.get(class_name, CONF_THRESHOLD)
+def _has_band(settings: dict, class_name: str) -> bool:
+    return class_name in (settings["cascade_bands"] or {})
+
+
+def _keep_detection(settings: dict, class_name: str, confidence: float, img: np.ndarray, bbox: list) -> bool:
+    """The class threshold, or the specialist cascade for a class with a band."""
+    if _has_band(settings, class_name):
+        return _cascade_decision(settings, class_name, confidence, img, bbox)["keep"]
+    return confidence >= settings["class_thresholds"][class_name]
 
 
 # ─────────────────────────────────────────────
@@ -405,16 +393,18 @@ def _decode_photo(image_bytes: bytes, filename: str) -> np.ndarray:
     return img
 
 
-def _predict(version: str, img: np.ndarray, conf: float):
-    """Run one damage model on one photo, at the image size it was trained at."""
-    model = load_damage_model(version)
-    return model.predict(
-        source  = img,
-        imgsz   = _train_imgsz(model),
-        conf    = conf,
-        iou     = IOU_THRESHOLD,
-        device  = DEVICE,
-        verbose = False
+def _predict(version: str, img: np.ndarray, settings: dict, conf: float):
+    """Run one damage model on one photo with the detection settings of its lab run."""
+    return load_damage_model(version).predict(
+        source   = img,
+        imgsz    = settings["imgsz"],
+        conf     = conf,
+        iou      = settings["iou"],
+        max_det  = settings["max_det"],
+        augment  = settings["augment"],
+        quantize = 16 if settings["half"] else None,   # fp16 or fp32, as in the lab
+        device   = DEVICE,
+        verbose  = False
     )[0]
 
 
@@ -430,17 +420,16 @@ def _mask_contours(binary_mask: np.ndarray) -> list:
     return list(contours)
 
 
-def run_inference(image_bytes: bytes, filename: str) -> dict:
+def run_inference(image_bytes: bytes, filename: str, settings: dict) -> dict:
     """
-    Full pipeline:
+    Full pipeline, with the active model and its settings:
     1. Run damage detection
     2. Calculate severity scores
     """
     img = _decode_photo(image_bytes, filename)
 
     # ── Stage 2: Damage Detection ──────────────
-    version = MODEL_VERSION
-    results = _predict(version, img, _predict_conf(version))
+    results = _predict(MODEL_VERSION, img, settings, _predict_conf(settings))
 
     # ── Stage 3: Parse + Severity Scoring ──────
     detections = []
@@ -458,7 +447,7 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
             confidence = float(box.conf)
 
             # ── Per-class threshold / specialist cascade ────
-            if not _keep_detection(version, class_name, confidence, clean, box.xyxy[0].tolist()):
+            if not _keep_detection(settings, class_name, confidence, clean, box.xyxy[0].tolist()):
                 continue
 
             x1, y1, x2, y2 = box.xyxy[0].tolist()
@@ -523,24 +512,20 @@ def run_inference(image_bytes: bytes, filename: str) -> dict:
     }
 
 
-def run_playground(image_bytes: bytes, filename: str) -> dict:
-    """Raw boxes of every playground model on one photo, plus the settings the page filters them with."""
+def run_playground(image_bytes: bytes, filename: str, settings: dict) -> dict:
+    """Raw boxes of every playground model on one photo (settings: version -> its settings), and the settings the page filters them with."""
     img = _decode_photo(image_bytes, filename)
     return {
-        "width":             img.shape[1],
-        "height":            img.shape[0],
-        "min_conf":          PLAYGROUND_CONF,
-        "class_thresholds":  CLASS_CONF_THRESHOLDS,
-        "cascade_bands":     CASCADE_BANDS,
-        "specialist_keep_p": SPECIALIST_KEEP_P,
-        "models":            [_raw_detections(version, img) for version in PLAYGROUND_VERSIONS],
+        "width":  img.shape[1],
+        "height": img.shape[0],
+        "models": [_raw_detections(version, img, settings[version]) for version in PLAYGROUND_VERSIONS],
     }
 
 
-def _raw_detections(version: str, img: np.ndarray) -> dict:
-    """All boxes of one model above PLAYGROUND_CONF, with mask outlines and cascade verdicts."""
-    results = _predict(version, img, PLAYGROUND_CONF)
-    cascade = _cascade_active(version)
+def _raw_detections(version: str, img: np.ndarray, settings: dict) -> dict:
+    """All boxes of one model from its lowest score or PLAYGROUND_CONF, with mask outlines and cascade verdicts."""
+    min_conf = min(PLAYGROUND_CONF, _predict_conf(settings))
+    results  = _predict(version, img, settings, min_conf)
 
     detections = []
     for i, box in enumerate(results.boxes):
@@ -548,8 +533,8 @@ def _raw_detections(version: str, img: np.ndarray) -> dict:
         confidence = float(box.conf)
         bbox       = box.xyxy[0].tolist()
         verdict    = None
-        if cascade and class_name in CASCADE_BANDS:
-            verdict = _cascade_decision(class_name, confidence, img, bbox)
+        if _has_band(settings, class_name):
+            verdict = _cascade_decision(settings, class_name, confidence, img, bbox)
             if verdict["crop"] is not None:
                 verdict["crop"] = _specialist_view(verdict["crop"])
         detections.append({
@@ -562,8 +547,8 @@ def _raw_detections(version: str, img: np.ndarray) -> dict:
 
     return {
         "version":    version,
-        "imgsz":      _train_imgsz(load_damage_model(version)),
-        "cascade":    cascade,
+        "min_conf":   min_conf,
+        **settings,
         "detections": detections,
     }
 
@@ -574,7 +559,7 @@ def _specialist_view(crop: np.ndarray) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(_encode_image(small)).decode()
 
 
-def run_batch_inference(images_data: list) -> dict:
+def run_batch_inference(images_data: list, settings: dict) -> dict:
     """
     Multi-angle pipeline:
     1. Decode images (undecodable files are rejected)
@@ -625,7 +610,7 @@ def run_batch_inference(images_data: list) -> dict:
         group_detections = []
 
         for img_data in group["images"]:
-            result = run_inference(img_data["bytes"], img_data["filename"])
+            result = run_inference(img_data["bytes"], img_data["filename"], settings)
             result["photo"] = img_data["bytes"]
             group_results.append(result)
             group_detections.extend(result["detections"])

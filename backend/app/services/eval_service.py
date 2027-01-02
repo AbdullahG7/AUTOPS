@@ -33,7 +33,8 @@ from app.services import yolo_service as yolo
 
 CONF       = 0.001   # AP needs all boxes, also the unsure ones
 BATCH      = 4       # val pads the photos of a batch together, so the batch size changes AP by about 0.1
-IOU        = 0.7     # NMS IoU of Ultralytics val. Detection in the app uses IOU_THRESHOLD
+IOU        = 0.7     # NMS IoU of Ultralytics val: where the form for a new run starts
+KEEP_P     = 0.5     # specialist keep p: where the form for a new run starts
 
 _worker   = ThreadPoolExecutor(max_workers=1)
 _progress = {}       # run id -> {"step", "fraction"}, only for the run that executes now

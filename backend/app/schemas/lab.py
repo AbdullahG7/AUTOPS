@@ -3,7 +3,7 @@ from typing import Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.services.yolo_service import CASCADE_BANDS, CLASS_CONF_THRESHOLDS
+from app.services.yolo_service import CLASS_NAMES, SPECIALIST_FILES
 
 Fraction = Field(ge=0, le=1)
 
@@ -93,14 +93,14 @@ class RunRequest(BaseModel):
     @field_validator("class_thresholds")
     @classmethod
     def one_threshold_per_class(cls, value):
-        if value is not None and (set(value) != set(CLASS_CONF_THRESHOLDS) or not all(0 <= t <= 1 for t in value.values())):
+        if value is not None and (set(value) != set(CLASS_NAMES) or not all(0 <= t <= 1 for t in value.values())):
             raise ValueError("Give one threshold from 0 to 1 for each class")
         return value
 
     @field_validator("cascade_bands")
     @classmethod
     def one_band_per_specialist(cls, value):
-        if value is not None and (set(value) != set(CASCADE_BANDS) or not all(0 < low < high <= 1 for low, high in value.values())):
+        if value is not None and (set(value) != set(SPECIALIST_FILES) or not all(0 < low < high <= 1 for low, high in value.values())):
             raise ValueError("Give a band for glass_shatter and lamp_broken, with the low end below the high end")
         return value
 
@@ -140,14 +140,30 @@ class RunResponse(RunSummary):
 
 
 class LabOptions(BaseModel):
-    """What the form for a new run starts with."""
+    """What the form for a new run starts with. Typed thresholds and bands start empty."""
     versions:         List[str]
     iou:              float
     max_det:          int
     match_iou:        float
     specialist_keep_p: float
-    class_thresholds: Dict[str, float]
-    cascade_bands:    Dict[str, Tuple[float, float]]
+
+
+# ── Settings the app uses ──────────────────────────────────────────────────
+class AppSettings(BaseModel):
+    """What the app runs one model with, copied from a lab run by "Use in app"."""
+    model_config = ConfigDict(from_attributes=True)
+
+    model_version:     str
+    class_thresholds:  Dict[str, float]
+    cascade_bands:     Optional[Dict[str, Tuple[float, float]]]
+    specialist_keep_p: float
+    imgsz:             int
+    iou:               float
+    max_det:           int
+    augment:           bool
+    half:              bool
+    source_run_id:     int
+    updated_at:        Optional[datetime]
 
 
 # ── Overlap rule ───────────────────────────────────────────────────────────

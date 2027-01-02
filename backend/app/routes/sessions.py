@@ -10,6 +10,7 @@ from app.models.detection import Detection, Session
 from app.models.profile import Profile
 from app.services import storage_service as storage
 from app.services.auth_service import get_current_user
+from app.routes.detection import active_settings
 from app.services.yolo_service import run_inference
 from app.schemas.detection import (
     SessionResponse, SessionListResponse,
@@ -214,9 +215,10 @@ def redetect_image(
     detection: Detection = Depends(get_own_detection),
     session:   Session   = Depends(get_own_session),
     db:        DBSession = Depends(get_db),
+    settings:  dict      = Depends(active_settings),
 ):
     """Re-run YOLO on the stored photo."""
-    result = run_inference(storage.download(storage.PHOTOS, detection.photo_path), detection.image_filename)
+    result = run_inference(storage.download(storage.PHOTOS, detection.photo_path), detection.image_filename, settings)
 
     old_path = detection.annotated_path
     detection.annotated_path   = storage.upload_jpeg(storage.ANNOTATED, session.id, result["annotated_jpeg"])
@@ -244,6 +246,7 @@ def copy_detection_image(
     original: Detection = Depends(get_own_detection),
     session:  Session   = Depends(get_own_session),
     db:       DBSession = Depends(get_db),
+    settings: dict      = Depends(active_settings),
 ):
     """
     Save edited image as NEW detection in same session.
@@ -262,7 +265,7 @@ def copy_detection_image(
         copy_name += ".jpg"
 
     image_bytes = base64.b64decode(image_data)
-    result      = run_inference(image_bytes, copy_name)
+    result      = run_inference(image_bytes, copy_name, settings)
 
     new_detection = Detection(
         session_id       = session.id,

@@ -155,8 +155,8 @@ function NewRun({ testSets, runs, options, onStarted }) {
   const [seed,       setSeed]       = useState(0);
   const [sourceId,   setSourceId]   = useState("");    // test run: "" for typed thresholds, or a tune run id
   const [useCascade, setUseCascade] = useState(false);
-  const [thresholds, setThresholds] = useState(options.class_thresholds);
-  const [bands,      setBands]      = useState(options.cascade_bands);
+  const [thresholds, setThresholds] = useState(Object.fromEntries(Object.keys(CLASS_LABELS).map((name) => [name, ""])));
+  const [bands,      setBands]      = useState({ glass_shatter: ["", ""], lamp_broken: ["", ""] });
   const [sending,    setSending]    = useState(false);
   const [error,      setError]      = useState("");
 

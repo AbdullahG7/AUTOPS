@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import DataTable from "../components/DataTable";
 import FalseAlarmTable from "../components/FalseAlarmTable";
 import LineChart from "../components/LineChart";
-import { getOverlap, getRun } from "../services/api";
+import { getAppSettings, getOverlap, getRun, useInApp } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
 import { BOX_ONLY_NOTE, errorText, modelNames, percentCell, ratio, ratioCell, runName, shortVersion, sourceText, testSetText } from "../labFormat";
 import "../lab.css";
@@ -54,6 +54,7 @@ export default function RunPage() {
               )}
             </>
           )}
+          {run.status === "done" && <InApp run={run} />}
           <Provenance run={run} />
         </>
       )}
@@ -275,6 +276,53 @@ function ThresholdChart({ run }) {
 }
 
 // ── Where the numbers come from ────────────────────────────────────────────
+
+// "Use in app": the app and the playground run this model with the thresholds this run measured at, and its detection settings.
+function InApp({ run }) {
+  const [current, setCurrent] = useState(undefined);   // the app settings of this model, null without them
+  const [sending, setSending] = useState(false);
+  const [error,   setError]   = useState("");
+
+  useEffect(() => {
+    getAppSettings()
+      .then((all) => setCurrent(all.find((s) => s.model_version === run.model_version) ?? null))
+      .catch((e) => setError(errorText(e)));
+  }, [run.model_version]);
+
+  const use = () => {
+    setSending(true);
+    setError("");
+    useInApp(run.id).then(setCurrent).catch((e) => setError(errorText(e))).finally(() => setSending(false));
+  };
+
+  const model   = shortVersion(run.model_version);
+  const bands   = applied(run).cascade_bands;
+  const inUse   = current?.source_run_id === run.id;
+  const s       = run.settings;
+  return (
+    <section className="lab-card">
+      <h2>In the app</h2>
+      {current === undefined && !error && <p className="lab-note">Loading…</p>}
+      {current === null && <p className="lab-note">The app has no settings for {model} yet, so it does not run {model}.</p>}
+      {current && (
+        <p className="lab-note">
+          {inUse ? `The app runs ${model} with the settings of this run.` : <>The app runs {model} with the settings of <Link to={`/lab/runs/${current.source_run_id}`}>run #{current.source_run_id}</Link>.</>}
+        </p>
+      )}
+      {!inUse && current !== undefined && (
+        <>
+          <p className="lab-note">
+            Use in app copies the thresholds this run measured its numbers at{bands ? ", its cascade bands (keep p " + s.specialist_keep_p + ")" : ", with no cascade"},
+            and its detection settings: image size {s.imgsz}, NMS IoU {s.iou}, max {s.max_det} boxes, TTA {s.augment ? "on" : "off"}, fp16 {s.half ? "on" : "off"}.
+            The app and the playground then run {model} with them.
+          </p>
+          <button className="lab-button" disabled={sending} onClick={use}>{sending ? "Saving…" : "Use in app"}</button>
+        </>
+      )}
+      {error && <p role="alert" className="lab-error">{error}</p>}
+    </section>
+  );
+}
 
 function Provenance({ run }) {
   const { settings } = run;

@@ -32,6 +32,7 @@ from app.models.profile   import Profile
 from app.models.detection import Session as DetSession, Detection
 from app.models.feedback  import Feedback
 from app.models.log       import ActivityLog
+from app.models.lab       import ModelSettings
 from app.services.auth_service import require_admin
 from app.services.yolo_service import (
     get_active_version, list_model_versions, download_model_version, switch_model_version,
@@ -299,12 +300,14 @@ def download_model(body: dict, _=Depends(require_admin)):
 
 # ── PATCH /api/admin/model ────────────────────────────────────────────────
 @router.patch("/model")
-def switch_model(body: dict, _=Depends(require_admin)):
-    """Switch the active model to a downloaded version and reload it in memory."""
+def switch_model(body: dict, db: DBSession = Depends(get_db), _=Depends(require_admin)):
+    """Switch the active model to a downloaded version with app settings, and reload it in memory."""
     version    = body.get("version", "").strip()
     downloaded = [v["version"] for v in list_model_versions() if v["downloaded"]]
     if version not in downloaded:
         raise HTTPException(status_code=400, detail=f"Version '{version}' is not downloaded. Downloaded: {downloaded}")
+    if db.get(ModelSettings, version) is None:
+        raise HTTPException(status_code=409, detail=f"{version} has no app settings yet. Open a finished lab run of it and press Use in app")
 
     try:
         switch_model_version(version)

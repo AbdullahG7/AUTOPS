@@ -1,15 +1,34 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { CLASS_COLORS, CLASS_LABELS } from "../damageClasses";
 
-// Same rule as the backend: the cascade verdict, or the class threshold.
+// Same rule as the backend: the cascade verdict, or the class threshold. det.cascade is set only for a class with a band.
 function isKept(det, thresholds, cascadeOn) {
   return cascadeOn && det.cascade ? det.cascade.keep : det.confidence >= thresholds[det.class_name];
+}
+
+// A tag sits above the top left corner of its box. Boxes that start at about the same place would hide each other's tags:
+// the most confident box keeps its place, and each next tag moves down a row at its own corner until it is free.
+function placeTags(detections, width, tagW, tagH) {
+  const placed = [];
+  const free   = (x, y) => placed.every((p) => x >= p.x + tagW || x + tagW <= p.x || y >= p.y + tagH || y + tagH <= p.y);
+  const order  = detections.map((_, i) => i).sort((a, b) => detections[b].confidence - detections[a].confidence);
+  const spots  = [];
+  for (const i of order) {
+    const x = Math.min(detections[i].bbox[0], width - tagW);
+    let y = Math.max(detections[i].bbox[1] - tagH, 0);
+    while (!free(x, y)) y += tagH;
+    placed.push({ x, y });
+    spots[i] = { x, y };
+  }
+  return { spots, order };
 }
 
 // Two layers: a label is never hidden under the mask of another box. The most confident label is on top.
 function Overlay({ detections, width, height }) {
   const font = width * 0.032;
   const tagW = font * 2.3, tagH = font * 1.25;
+  const { spots, order } = placeTags(detections, width, tagW, tagH);
   return (
     <svg viewBox={`0 0 ${width} ${height}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
       {detections.map((det, i) => {
@@ -25,9 +44,8 @@ function Overlay({ detections, width, height }) {
           </g>
         );
       })}
-      {detections.toReversed().map((det, i) => {
-        const x = Math.min(det.bbox[0], width - tagW);
-        const y = Math.max(det.bbox[1] - tagH, 0);
+      {order.toReversed().map((i) => {
+        const det = detections[i], { x, y } = spots[i];
         return (
           <g key={i} pointerEvents="none">
             <rect x={x} y={y} width={tagW} height={tagH} fill={CLASS_COLORS[det.class_name]} />
@@ -81,9 +99,10 @@ function JudgedCrops({ detections, keepP }) {
 }
 
 // Each panel has its own sliders, because models score differently. They stay when the photo changes.
+// The sliders start at the app settings of the model (from a lab run).
 export default function ModelPanel({ model, photo }) {
-  const [thresholds, setThresholds] = useState(photo.class_thresholds);
-  const [cascadeOn,  setCascadeOn]  = useState(model.cascade);
+  const [thresholds, setThresholds] = useState(model.class_thresholds);
+  const [cascadeOn,  setCascadeOn]  = useState(Boolean(model.cascade_bands));
 
   const kept = model.detections.filter((det) => isKept(det, thresholds, cascadeOn));
 
@@ -91,8 +110,9 @@ export default function ModelPanel({ model, photo }) {
     <section className="pg-panel" aria-label={model.version}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem", marginBottom: "0.6rem" }}>
         <h2 style={{ fontSize: "0.95rem", fontWeight: "700" }}>{model.version.replace("/best.pt", "")}</h2>
-        <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>image size {model.imgsz}</span>
+        <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>image size {model.imgsz}, NMS {model.iou}</span>
       </header>
+      <p className="pg-note">App settings from <Link to={`/lab/runs/${model.source_run_id}`}>lab run #{model.source_run_id}</Link>.</p>
 
       <div style={{ position: "relative", borderRadius: "8px", overflow: "hidden" }}>
         <img src={photo.url} alt={photo.name} style={{ display: "block", width: "100%" }} />
@@ -101,14 +121,14 @@ export default function ModelPanel({ model, photo }) {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <h3 className="pg-heading">Thresholds</h3>
-        <button className="pg-reset" onClick={() => setThresholds(photo.class_thresholds)}>Reset</button>
+        <button className="pg-reset" onClick={() => setThresholds(model.class_thresholds)}>Reset</button>
       </div>
       {Object.keys(CLASS_LABELS).map((name) => (
-        <ThresholdRow key={name} className={name} value={thresholds[name]} min={photo.min_conf}
-          band={cascadeOn ? photo.cascade_bands[name] : undefined}
+        <ThresholdRow key={name} className={name} value={thresholds[name]} min={model.min_conf}
+          band={cascadeOn ? model.cascade_bands[name] : undefined}
           onChange={(value) => setThresholds({ ...thresholds, [name]: value })} />
       ))}
-      {model.cascade && (
+      {model.cascade_bands && (
         <label className="pg-row" style={{ cursor: "pointer" }}>
           <input type="checkbox" role="switch" checked={cascadeOn} onChange={(e) => setCascadeOn(e.target.checked)} />
           Specialist cascade for glass and lamp
@@ -125,7 +145,7 @@ export default function ModelPanel({ model, photo }) {
         </div>
       ))}
 
-      {cascadeOn && <JudgedCrops detections={model.detections.filter((det) => det.cascade?.crop)} keepP={photo.specialist_keep_p} />}
+      {cascadeOn && <JudgedCrops detections={model.detections.filter((det) => det.cascade?.crop)} keepP={model.specialist_keep_p} />}
     </section>
   );
 }

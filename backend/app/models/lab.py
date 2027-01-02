@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -61,13 +61,19 @@ class EvalRun(Base):
 
 
 class ModelSettings(Base):
-    """The thresholds and cascade bands the app uses for one model, tuned in a lab run."""
+    """The settings the app runs one model with: all copied from one finished lab run ("Use in app")."""
     __tablename__ = "model_settings"
 
-    model_version    = Column(String, primary_key=True)
-    class_thresholds = Column(JSONB,  nullable=False)
-    cascade_bands    = Column(JSONB(none_as_null=True), nullable=True)   # None: this model runs without the cascade
-    source_run_id    = Column(BigInteger, ForeignKey("eval_runs.id"), nullable=False)
+    model_version     = Column(String, primary_key=True)
+    class_thresholds  = Column(JSONB,  nullable=False)
+    cascade_bands     = Column(JSONB(none_as_null=True), nullable=True)   # None: this model runs without the cascade
+    specialist_keep_p = Column(Float,   nullable=False)
+    imgsz             = Column(Integer, nullable=False)
+    iou               = Column(Float,   nullable=False)   # NMS IoU
+    max_det           = Column(Integer, nullable=False)
+    augment           = Column(Boolean, nullable=False)
+    half              = Column(Boolean, nullable=False)   # fp16
+    source_run_id     = Column(BigInteger, ForeignKey("eval_runs.id"), nullable=False)
     updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 

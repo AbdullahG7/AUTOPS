@@ -52,13 +52,14 @@ export default function Playground() {
         .pg-number { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.4em; text-align: right; }
         .pg-heading { font-size: 0.82rem; font-weight: 700; margin: 1rem 0 0.4rem; }
         .pg-note { font-size: 0.82rem; color: var(--text-secondary); }
+        .pg-note a { color: var(--accent); }
         .pg-reset { background: none; border: none; color: var(--accent); font-size: 0.78rem; cursor: pointer; }
       `}</style>
 
       <main className="pg-page">
         <h1 style={{ fontSize: "1.3rem", fontWeight: "700" }}>Playground</h1>
         <p style={{ fontSize: "0.88rem", color: "var(--text-secondary)", marginTop: "0.3rem" }}>
-          Run one photo through three models. The sliders filter the stored boxes, so no model runs again. Nothing is saved.
+          Run one photo through three models, each with its app settings from a lab run. The sliders filter the stored boxes, so no model runs again. Nothing is saved.
         </p>
 
         <div {...getRootProps({ className: `pg-drop ${isDragActive ? "active" : ""} ${loading ? "busy" : ""}` })}>

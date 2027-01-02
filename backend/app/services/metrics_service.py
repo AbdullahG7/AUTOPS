@@ -14,7 +14,7 @@ from pycocotools import mask as coco_mask
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
-from app.services.yolo_service import CLASS_NAMES, SPECIALIST_FILES
+from app.services.yolo_service import CLASS_NAMES, SPECIALIST_FILES, lowest_score
 
 AREA_RANGES = [[0, 1e10], [0, 128**2], [128**2, 256**2], [256**2, 1e10]]   # all, small, medium, large (CarDD paper)
 AP_NAMES    = ["AP", "AP50", "AP75", "AP_S", "AP_M", "AP_L"]
@@ -300,11 +300,6 @@ def scores(tp: int, fp: int, objects: int) -> dict:
         "recall":    tp / objects if objects else None,
         "f1":        2 * tp / (tp + fp + objects) if tp + fp + objects else None,
     }
-
-
-def lowest_score(name: str, thresholds: dict, bands: dict) -> float:
-    """The run shows a box from this score. With the cascade, glass and lamp start at the bottom of their band."""
-    return bands[name][0] if name in bands else thresholds[name]
 
 
 def _operating_point(matched: dict, thresholds: dict, bands: dict) -> dict:

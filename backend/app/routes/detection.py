@@ -9,6 +9,7 @@ from app.models.profile import Profile
 from app.services.auth_service import get_current_user
 from app.models.detection import Detection, Session
 from app.schemas.detection import BatchDetectionResponse
+from app.services import app_settings_service
 from app.services import storage_service as storage
 from app.services.yolo_service import run_batch_inference, get_active_version
 
@@ -34,12 +35,21 @@ def read_photo(file: UploadFile) -> bytes:
     return image_bytes
 
 
+def active_settings(db: DBSession = Depends(get_db)) -> dict:
+    """The settings of the active model. Detection refuses to run without them."""
+    try:
+        return app_settings_service.for_model(db, get_active_version())
+    except app_settings_service.NoSettings as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
 @router.post("/", response_model=BatchDetectionResponse)
 def detect_damage(
     files:        List[UploadFile] = File(..., media_type="image/*"),
     session_name: str              = Query(..., description="Name for this detection session"),
     db:           DBSession        = Depends(get_db),
     current_user: Profile          = Depends(get_current_user),
+    settings:     dict             = Depends(active_settings),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded")
@@ -52,7 +62,7 @@ def detect_damage(
     images_data = [{"filename": file.filename, "bytes": read_photo(file)} for file in files]
 
     # ── Run YOLO ───────────────────────────────────────────────────────────
-    batch_result = run_batch_inference(images_data)
+    batch_result = run_batch_inference(images_data, settings)
 
     # ── Session severity ───────────────────────────────────────────────────
     all_severities = [

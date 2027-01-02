@@ -33,15 +33,12 @@ from sqlalchemy.orm import Session as DBSession, joinedload
 from app.database import get_db
 from app.models.lab import EvalRun, ModelNotes, ModelSettings, TestSet, TestSetImage
 from app.schemas.lab import (
-    ComparedRun, ErrorPage, ErrorPhoto, FolderListing, LabOptions, OverlapCounts, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
+    AppSettings, ComparedRun, ErrorPage, ErrorPhoto, FolderListing, LabOptions, OverlapCounts, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
     RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse, TestSetUpdate,
 )
-from app.services import error_service, eval_service, metrics_service, model_service, test_set_service
+from app.services import app_settings_service, error_service, eval_service, metrics_service, model_service, test_set_service
 from app.services.auth_service import require_admin
-from app.services.yolo_service import (
-    CASCADE_BANDS, CLASS_CONF_THRESHOLDS, CLASS_NAMES, SPECIALIST_KEEP_P, is_downloaded,
-    list_model_versions,
-)
+from app.services.yolo_service import CLASS_NAMES, is_downloaded, list_model_versions
 
 router = APIRouter(prefix="/api/lab", tags=["Lab"], dependencies=[Depends(require_admin)])
 
@@ -130,9 +127,7 @@ def get_options():
         "iou":              eval_service.IOU,
         "max_det":          metrics_service.MAX_DET,
         "match_iou":        metrics_service.MATCH_IOU,
-        "specialist_keep_p": SPECIALIST_KEEP_P,
-        "class_thresholds": CLASS_CONF_THRESHOLDS,
-        "cascade_bands":    CASCADE_BANDS,
+        "specialist_keep_p": eval_service.KEEP_P,
     }
 
 
@@ -253,6 +248,25 @@ def delete_run(run_id: int, db: DBSession = Depends(get_db)):
 
 
 # ── Errors ─────────────────────────────────────────────────────────────────
+
+# ── Settings the app uses ──────────────────────────────────────────────────
+
+@router.get("/app-settings", response_model=List[AppSettings])
+def list_app_settings(db: DBSession = Depends(get_db)):
+    return db.query(ModelSettings).order_by(ModelSettings.model_version).all()
+
+
+@router.put("/app-settings/from-run/{run_id}", response_model=AppSettings)
+def use_in_app(run_id: int, db: DBSession = Depends(get_db)):
+    """The app (and the playground) run this run's model with this run's settings from now on."""
+    run = db.get(EvalRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    try:
+        return app_settings_service.use_run(db, run)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
 
 def _finished_run(run_id: int, db: DBSession = Depends(get_db)) -> EvalRun:
     run = db.get(EvalRun, run_id)
