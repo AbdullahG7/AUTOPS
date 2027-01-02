@@ -1,14 +1,14 @@
 import { Link } from "react-router-dom";
 import { CLASS_LABELS } from "./damageClasses";
-import { BOX_ONLY_NOTE, modelNames, percentCell, ratioCell, sourceText, testSetText } from "./labFormat";
+import { BOX_ONLY_NOTE, dateTime, modelNames, percentCell, ratioCell, sourceText, testSetText } from "./labFormat";
 
 // What the run page shows, as data: the page draws it, and the report writes it as LaTeX.
 // A table: { title, caption, source, columns, rows, notes }, see latex.js for columns, rows and cells.
-// A note: a text, or { strong: text } for a note in bold.
+// A note: a text, { strong: text } for a note in bold, or { page: text } for a note about the page only (not in a report).
 
 export const KIND_NAMES = { tune: "Tune run", test: "Test run", split: "Split run" };
 
-export const noteText = (note) => typeof note === "string" ? note : note.strong;
+export const noteText = (note) => typeof note === "string" ? note : note.strong ?? note.page;
 
 // The thresholds the run shows its boxes at: its settings for a test run, the tuned ones for a tune run (without the
 // cascade), and for a split run the tuned ones with the tuned bands if it tested them.
@@ -139,13 +139,13 @@ export function classTable(run) {
     ],
     notes: [
       `TP, FP and FN are counted at the thresholds of this run, with box IoU ${run.settings.match_iou} or more.`
-      + " Click a class, an FP or an FN to see the photos."
       + (bands ? " In a cascade band, the specialist decides. Above it, every box counts." : "")
       + {
         tune:  " Each tuned threshold gives the highest F1 of its class on this val set. The cascade bands, if tuned, are in their own table.",
         test:  " Nothing was tuned on this test set.",
         split: " The thresholds were tuned on the tune part of the split. These counts are from the test part only.",
       }[run.kind],
+      { page: "Click a class, an FP or an FN to see the photos." },
     ],
   };
 }
@@ -183,9 +183,59 @@ export const overlapNotes = (run, share) => [
   + ` Here a box is right if at least ${share} of it lies on labels of its class, and a label is found if at least ${share} of it`
   + " lies under boxes of its class. A box that lies mostly under a higher-scored box of its class is a duplicate and counts as wrong."
   + (run.test_set.box_only ? " This is a box-only test set, so boxes are compared." : " Masks are compared."),
-  "Click a count to see those errors by this rule. Use it to see how much of the error is only box style."
+  "The overlap rule shows how much of the error is only box style."
   + " COCO AP and the table above stay the numbers to compare with other work.",
+  { page: "Click a count to see those errors by this rule." },
 ];
+
+// ── For the report ─────────────────────────────────────────────────────────
+
+const bandText = (bands, keepP) => Object.entries(bands).map(([name, [low, high]]) => `${CLASS_LABELS[name]} ${low} to ${high}`).join(", ")
+  + `, specialist keep p ${keepP}`;
+
+// What was run, in words: [label, text].
+export function runFacts(run) {
+  const { settings, test_set: set } = run;
+  const bands = applied(run).cascade_bands;
+  const thresholds = {
+    tune:  "tuned on this val set, one per class (best F1)",
+    test:  run.settings_from_run_id ? `tuned in run #${run.settings_from_run_id}` : "typed in",
+    split: settings.split && `tuned on ${settings.split.tune_files.length} photos of this dataset (seed ${settings.split.seed}); the numbers are from the other ${set.image_count - settings.split.tune_files.length}`,
+  }[run.kind];
+  return [
+    ["Kind", KIND_NAMES[run.kind]],
+    ["Model", modelNames([run])[0]],
+    ["Dataset", `${set.name} (${set.split} set): ${set.image_count} photos, ${set.instance_count} objects${set.box_only ? ", box-only" : ""}`],
+    ["Thresholds", thresholds],
+    ["Cascade", bands ? bandText(bands, settings.specialist_keep_p) : "none"],
+    ["Detection", `image size ${settings.imgsz}, NMS IoU ${settings.iou}, max ${settings.max_det} boxes per photo, TTA ${settings.augment ? "on" : "off"}, fp16 ${settings.half ? "on" : "off"}`],
+    ["Matching", `a box is correct from box IoU ${settings.match_iou}`],
+  ];
+}
+
+// The main numbers of the run in one table. overlap: the overlap table of the report, or null.
+export function keyResults(run, overlap) {
+  const { coco_ap: ap, operating_point: point, false_alarms: alarms } = run.metrics;
+  const rows = [
+    ...(ap ? [
+      ["Box AP (%)", percentCell(run.box_ap)],
+      ...(run.mask_ap == null ? [] : [["Mask AP (%)", percentCell(run.mask_ap)]]),
+      ["Precision", ratioCell(point.all.precision)],
+      ["Recall", ratioCell(point.all.recall)],
+      ["F1", ratioCell(point.all.f1)],
+    ] : []),
+    ...(overlap ? [[`F1 by the overlap rule (share ${overlap.share})`, ratioCell(overlap.all.f1)]] : []),
+    ...(alarms ? [[`False alarms (% of ${alarms.undamaged} undamaged photos)`, percentCell(alarms.photos / alarms.undamaged)]] : []),
+  ];
+  return {
+    title:   "Main results",
+    caption: `Main results of ${modelNames([run])[0]} on ${testSetText(run.test_set)}. Precision, recall and F1 are for all classes, at the thresholds of this run.`,
+    source:  sourceText([run]),
+    columns: [{ label: "Measure", text: true }, { label: "Value" }],
+    rows:    rows.map(([label, cell]) => ({ key: label, cells: [label, cell] })),
+    notes:   [],
+  };
+}
 
 // ── Chart ──────────────────────────────────────────────────────────────────
 
@@ -219,7 +269,7 @@ export function thresholdChart(run, name) {
 // [label, value]: a value is a text, or { text, node } for a link on the page. Empty values are left out.
 export function provenanceFacts(run) {
   const { settings } = run;
-  const time  = (value) => value && new Date(value).toLocaleString();
+  const time  = (value) => value && dateTime(value);
   const facts = [
     ["Model file SHA-256", run.weights_sha256],
     ...Object.entries(run.specialists_sha256 ?? {}).map(([c, hash]) => [`${CLASS_LABELS[c]} specialist SHA-256`, hash]),

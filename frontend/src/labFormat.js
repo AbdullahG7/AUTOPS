@@ -4,6 +4,10 @@ export const ratio        = (value) => value == null ? "–" : value.toFixed(3);
 export const signed       = (value) => `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(3)}`;
 export const interval     = ([low, high], format = ratio) => `${format(low)} to ${format(high)}`;
 
+// A date and time, the same on the page and in a report: "2 January 2027 at 04:31".
+const DATE_TIME = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+export const dateTime = (value) => DATE_TIME.format(new Date(value));
+
 export const runName = (run) => `#${run.id} ${shortVersion(run.model_version)}${run.settings.cascade_bands ? " + cascade" : ""}`;
 
 // Names for a reader of the thesis. The run number stays only when two runs would have the same name.

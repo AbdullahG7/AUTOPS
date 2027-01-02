@@ -1,4 +1,4 @@
-// A table of the lab as plain LaTeX: \hline only, no extra package.
+// Tables of the lab as LaTeX: latexTable for a thesis (\hline only, no extra package), reportTable for a run report.
 //
 // column: { label, latex, text, pageOnly }    latex: another label in LaTeX. text: align left.
 // row:    { key, cells, note, total, pageOnly }
@@ -20,7 +20,9 @@ export function cellText(cell) {
   return cell.text ?? cell.format(cell.value);
 }
 
-export function latexTable({ caption, source, columns, rows }) {
+// The tabular of a table. rules: the LaTeX lines above the header, under it, above a total row and at the end.
+// head: the LaTeX of a column label.
+function tabular({ columns, rows }, spec, rules, head = (text) => escape(text)) {
   const shown   = columns.map((column, i) => ({ ...column, i })).filter((column) => !column.pageOnly);
   const label   = (column) => column.latex ?? column.label;
   const line    = (texts) => `${texts.map(escape).join(" & ")} \\\\`;
@@ -29,23 +31,57 @@ export function latexTable({ caption, source, columns, rows }) {
       .map((column) => `${label(column)} ${[row.cells[column.i].value].flat().join(" to ")}`);
     return stored.length ? `  % ${oneLine([row.note, stored.join(", ")].filter(Boolean).join(": "))}` : "";
   };
+  return {
+    wide:  shown.length > 8,
+    lines: [
+      `\\begin{tabular}{${spec(shown.map((column) => column.text ? "l" : "r"))}}`,
+      rules.top,
+      `${shown.map((column) => head(label(column), column)).join(" & ")} \\\\`,
+      rules.header,
+      ...rows.filter((row) => !row.pageOnly).flatMap((row) => [
+        ...(row.total ? [rules.total] : []),
+        line(shown.map(({ i }) => cellText(row.cells[i]))) + comment(row),
+      ]),
+      rules.bottom,
+      "\\end{tabular}",
+    ],
+  };
+}
 
+// For a thesis: \hline only, no extra package.
+export function latexTable({ caption, source, ...table }) {
+  const { wide, lines } = tabular(table, (aligns) => `|${aligns.join("|")}|`, { top: "\\hline", header: "\\hline", total: "\\hline", bottom: "\\hline" });
   return [
     `% ${oneLine(source)}`,
     "\\begin{table}[h]",
     "\\centering",
-    ...(shown.length > 8 ? ["\\small", "\\setlength{\\tabcolsep}{4pt}"] : []),   // a wide table still fits on the page
+    ...(wide ? ["\\small", "\\setlength{\\tabcolsep}{4pt}"] : []),   // a wide table still fits on the page
     `\\caption{${escape(caption)}}`,
-    `\\begin{tabular}{|${shown.map((column) => column.text ? "l" : "r").join("|")}|}`,
-    "\\hline",
-    line(shown.map(label)),
-    "\\hline",
-    ...rows.filter((row) => !row.pageOnly).flatMap((row) => [
-      ...(row.total ? ["\\hline"] : []),
-      line(shown.map(({ i }) => cellText(row.cells[i]))) + comment(row),
-    ]),
-    "\\hline",
-    "\\end{tabular}",
+    ...lines,
+    "\\end{table}",
+  ].join("\n") + "\n";
+}
+
+// A long column label on two lines, so that it does not make its column wide.
+function twoLines(text, column) {
+  const spaces = [...text.matchAll(/ /g)].map((m) => m.index);
+  if (text.length <= 12 || !spaces.length) return escape(text);
+  const cut = spaces.reduce((best, i) => Math.abs(i - text.length / 2) < Math.abs(best - text.length / 2) ? i : best);
+  return `\\begin{tabular}[b]{@{}${column.text ? "l" : "r"}@{}}${escape(text.slice(0, cut))}\\\\${escape(text.slice(cut + 1))}\\end{tabular}`;
+}
+
+// For a report: booktabs rules, the table stays where it is written (float [H]), and a table wider than the page
+// is made smaller to fit (adjustbox).
+export function reportTable({ caption, source, ...table }) {
+  const { lines } = tabular(table, (aligns) => aligns.join(""), { top: "\\toprule", header: "\\midrule", total: "\\midrule", bottom: "\\bottomrule" }, twoLines);
+  return [
+    `% ${oneLine(source)}`,
+    "\\begin{table}[H]",
+    "\\centering",
+    `\\caption{${escape(caption)}}`,
+    "\\begin{adjustbox}{max width=\\linewidth}",
+    ...lines,
+    "\\end{adjustbox}",
     "\\end{table}",
   ].join("\n") + "\n";
 }

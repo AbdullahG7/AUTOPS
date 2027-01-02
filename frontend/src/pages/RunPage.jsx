@@ -3,11 +3,11 @@ import { Link, useParams } from "react-router-dom";
 import DataTable from "../components/DataTable";
 import FalseAlarmTable from "../components/FalseAlarmTable";
 import LineChart from "../components/LineChart";
+import ReportButton from "../components/ReportButton";
 import { getAppSettings, getOverlap, getRun, useInApp } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
-import { downloadBlob } from "../figure";
 import { errorText, ratio, runName, shortVersion } from "../labFormat";
-import { runReport } from "../runReport";
+import { runReport } from "../report";
 import {
   OVERLAP_TITLE, apTable, applied, classTable, introText, kindNotes, noteText, overlapNotes, overlapTable, provenanceFacts, thresholdChart,
   tunedBandsTable,
@@ -47,7 +47,10 @@ export default function RunPage() {
           <h1>{runName(run)}</h1>
           <p className="lab-note">{introText(run)} <Link to={`/lab/models/${shortVersion(run.model_version)}`}>About this model</Link></p>
           {kindNotes(run).map((note) => <p key={note} className="lab-note"><strong>{note}</strong></p>)}
-          {run.status === "done" && <ReportButton run={run} overlap={shownOverlap} />}
+          {run.status === "done" && (
+            <ReportButton make={() => runReport(run, shownOverlap)} file={`run_${run.id}_report.zip`}
+              waiting={run.metrics.coco_ap && !shownOverlap ? "Waiting for the overlap table…" : null} />
+          )}
           {run.status === "failed" && <p role="alert" className="lab-error">This run failed. {run.error}</p>}
           {!finished && <p role="status" className="lab-note">{run.progress ? `${run.progress.step} ${Math.round(100 * run.progress.fraction)}%` : "Waiting for the runs before it"}</p>}
           {run.metrics && (
@@ -72,30 +75,7 @@ export default function RunPage() {
   );
 }
 
-// The full run report: report.tex and the charts, with the same tables as this page (overlap at the page's share).
-function ReportButton({ run, overlap }) {
-  const [making, setMaking] = useState(false);
-  const [error,  setError]  = useState("");
-  const ready = !run.metrics.coco_ap || overlap;
-
-  const make = () => {
-    setMaking(true);
-    setError("");
-    runReport(run, overlap)
-      .then((zip) => downloadBlob(zip, `run_${run.id}_report.zip`))
-      .catch((e) => setError(e.message))
-      .finally(() => setMaking(false));
-  };
-  return (
-    <div className="export-row">
-      <button type="button" className="lab-button" disabled={!ready || making} onClick={make}>{making ? "Making the report…" : "Generate report"}</button>
-      {!ready && <span className="lab-note">Waiting for the overlap table…</span>}
-      {error && <span role="alert" className="lab-error">{error}</span>}
-    </div>
-  );
-}
-
-const Note = ({ note }) => <p className="lab-note">{typeof note === "string" ? note : <strong>{noteText(note)}</strong>}</p>;
+const Note = ({ note }) => <p className="lab-note">{note.strong ? <strong>{note.strong}</strong> : noteText(note)}</p>;
 
 // A table of runTables.jsx with its title and notes.
 function TableCard({ table }) {
@@ -123,7 +103,7 @@ function OverlapTable({ run, share, onShare, overlap, error }) {
       {error && <p role="alert" className="lab-error">{error}</p>}
       {table ? <DataTable caption={table.caption} source={table.source} columns={table.columns} rows={table.rows} />
         : !error && <p className="lab-note">Comparing the masks…</p>}
-      {overlapNotes(run, share).map((note) => <Note key={note} note={note} />)}
+      {overlapNotes(run, share).map((note) => <Note key={noteText(note)} note={note} />)}
     </section>
   );
 }

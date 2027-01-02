@@ -7,7 +7,8 @@ export const HEIGHT = 260;
 export const PAD    = { left: 38, right: 12, top: 10, bottom: 38 };
 const Y_TICKS = [0, 0.25, 0.5, 0.75, 1];
 
-const FIGURE_WIDTH = 720;   // the PNG is four times as large, so it is sharp in print
+const FIGURE_WIDTH = 720;   // in drawing units. The PNG is four times as large, so it is sharp in print.
+                            // A narrower figure keeps the same text size, so its text is larger in print.
 const FIGURE_SCALE = 4;
 
 export const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
@@ -47,12 +48,12 @@ export function plotSvg({ x, series, xLabel, formatX, marker }, width) {
 }
 
 // The chart as a figure: white background, and the legend above the plot.
-function figureOf(chart) {
+function figureOf(chart, figureWidth) {
   const size = 12, row = 20;
   let x = PAD.left, y = 18;
   const keys = chart.series.map((s) => {
     const width = 24 + textWidth(s.name, size);
-    if (x > PAD.left && x + width > FIGURE_WIDTH - PAD.right) { x = PAD.left; y += row; }
+    if (x > PAD.left && x + width > figureWidth - PAD.right) { x = PAD.left; y += row; }
     const key = { ...s, x, y };
     x += width + 20;
     return key;
@@ -60,22 +61,22 @@ function figureOf(chart) {
   const top    = y + 10;
   const height = top + HEIGHT + 6;
   const svg = (
-    <svg viewBox={`0 0 ${FIGURE_WIDTH} ${height}`}>
-      <rect width={FIGURE_WIDTH} height={height} fill="#ffffff" />
+    <svg viewBox={`0 0 ${figureWidth} ${height}`}>
+      <rect width={figureWidth} height={height} fill="#ffffff" />
       {keys.map((key) => (
         <g key={key.name}>
           <line x1={key.x} x2={key.x + 18} y1={key.y - 4} y2={key.y - 4} stroke={key.color} strokeWidth="2" />
           <text x={key.x + 24} y={key.y} fontSize={size} fill="var(--text-primary)">{key.name}</text>
         </g>
       ))}
-      <g transform={`translate(0 ${top})`}>{plotSvg(chart, FIGURE_WIDTH)}</g>
+      <g transform={`translate(0 ${top})`}>{plotSvg(chart, figureWidth)}</g>
     </svg>
   );
   return { svg, height };
 }
 
-// The chart as a PNG blob, for the report: the same figure as Save PNG.
-export function chartPng(chart) {
-  const { svg, height } = figureOf(chart);
-  return pngBlob(svg, FIGURE_SCALE * FIGURE_WIDTH, FIGURE_SCALE * height);
+// The chart as a PNG blob: Save PNG, and the reports (a narrower one for a grid of charts).
+export function chartPng(chart, figureWidth = FIGURE_WIDTH) {
+  const { svg, height } = figureOf(chart, figureWidth);
+  return pngBlob(svg, FIGURE_SCALE * figureWidth, FIGURE_SCALE * height);
 }
