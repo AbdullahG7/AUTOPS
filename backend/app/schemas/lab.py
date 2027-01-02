@@ -60,11 +60,19 @@ class TestSetResponse(BaseModel):
 
 
 # ── Runs ───────────────────────────────────────────────────────────────────
+class SplitRequest(BaseModel):
+    """Split a dataset in two at the start of a run: tune on tune_share of the photos, test on the rest."""
+    tune_share: float = Field(ge=0.1, le=0.9)
+    seed:       int   = Field(ge=0)
+
+
 class RunRequest(BaseModel):
     """
-    A tune run (val set) finds the thresholds and, with tune_bands, the cascade bands: it takes none.
-    A test run (test set) takes typed thresholds and bands, or those of a tune run (settings_from_run_id).
-    Which kind of run it is follows from the split of the dataset, so the route checks the combination.
+    A split run (any dataset, with split) tunes on one part and tests on the other: it takes no thresholds.
+    Without split, the role of the dataset decides:
+    a tune run (val set) finds the thresholds and, with tune_bands, the cascade bands: it takes none.
+    A test run (test set) takes typed thresholds and bands, or those of a tune or split run (settings_from_run_id).
+    The route checks the combination.
     """
     test_set_id:      int
     model_version:    str
@@ -79,7 +87,8 @@ class RunRequest(BaseModel):
     class_thresholds: Optional[Dict[str, float]] = None                             # test run: typed thresholds
     cascade_bands:    Optional[Dict[str, Tuple[float, float]]] = None               # test run: typed bands (None: no cascade)
     settings_from_run_id: Optional[int] = None                                      # test run: the tuned thresholds of this run
-    use_cascade:      bool = False                                                  # with settings_from_run_id: its tuned bands too
+    use_cascade:      bool = False                                                  # test its tuned bands too (with settings_from_run_id or split)
+    split:            Optional[SplitRequest] = None                                 # a split run
 
     @field_validator("class_thresholds")
     @classmethod
@@ -103,7 +112,7 @@ class RunProgress(BaseModel):
 
 class RunSummary(BaseModel):
     id:            int
-    kind:          Literal["tune", "test"]   # tune on a val set, test on a test set
+    kind:          Literal["tune", "test", "split"]   # tune on a val set, test on a test set, or both on two parts of one
     test_set_id:   int
     model_version: str
     status:        str

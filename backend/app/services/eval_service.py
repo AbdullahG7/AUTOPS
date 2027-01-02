@@ -63,6 +63,13 @@ def delete_files(run_id: int) -> None:
     run_errors.cache_clear()
 
 
+def kind(run: EvalRun) -> str:
+    """split: tunes on a part of its dataset and tests on the rest. Else a val set tunes and a test set tests."""
+    if run.settings["split"] is not None:
+        return "split"
+    return "tune" if run.test_set.split == "val" else "test"
+
+
 def progress(run_id: int) -> dict | None:
     return _progress.get(run_id)
 
@@ -81,9 +88,10 @@ def matched_boxes(run_id: int) -> dict:
     """The matching of a finished run, for the comparison page. A finished run never changes, so it is kept."""
     with SessionLocal() as db:
         run = db.get(EvalRun, run_id)
-        predictions = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
-        kept = metrics.drop_rejected(predictions, run.settings)
-        return metrics.match(test_sets.load_truth(run.test_set_id), kept, run.settings["match_iou"])
+        predictions  = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
+        truth, shown = metrics.measured_part(test_sets.load_truth(run.test_set_id), predictions, run.settings)
+        settings     = {**run.settings, **metrics.applied_thresholds(run.settings, run.metrics["tuned"])}
+        return metrics.match(truth, metrics.drop_rejected(shown, settings), run.settings["match_iou"])
 
 
 @lru_cache(maxsize=2)
@@ -91,9 +99,10 @@ def run_errors(run_id: int) -> dict:
     """The errors of a finished run, for the error page. Kept for the same reason."""
     with SessionLocal() as db:
         run = db.get(EvalRun, run_id)
-        predictions = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
-        settings    = {**run.settings, **metrics.applied_thresholds(run.settings, run.metrics["tuned"])}
-        return errors.find_errors(test_sets.load_truth(run.test_set_id), predictions, settings, run.test_set.box_only)
+        predictions  = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
+        truth, shown = metrics.measured_part(test_sets.load_truth(run.test_set_id), predictions, run.settings)
+        settings     = {**run.settings, **metrics.applied_thresholds(run.settings, run.metrics["tuned"])}
+        return errors.find_errors(truth, shown, settings, run.test_set.box_only)
 
 
 def _load_predictions(run_id: int, path: str, sha256: str) -> list:
@@ -121,7 +130,7 @@ def _evaluate(run_id: int) -> None:
         run      = db.get(EvalRun, run_id)
         version  = run.model_version
         settings = run.settings
-        split    = run.test_set.split
+        run_kind = kind(run)
         box_only = run.test_set.box_only
         test_set_id = run.test_set_id
         hashes   = {image.file_name: image.sha256 for image in run.test_set.images}
@@ -161,7 +170,7 @@ def _evaluate(run_id: int) -> None:
         _add_specialist_p(run_id, predictions, ask, test_sets.test_set_dir(test_set_id) / "images" / "test")
 
     _step(run_id, "Computing the metrics")
-    computed = metrics.run_metrics(truth, predictions, settings, split, box_only)
+    computed = metrics.run_metrics(truth, predictions, settings, run_kind, box_only)
     packed   = gzip.compress(json.dumps(predictions).encode(), mtime=0)
     path     = out_dir / "predictions.json.gz"
     path.write_bytes(packed)

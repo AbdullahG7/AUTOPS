@@ -41,7 +41,7 @@ export default function ErrorsPage() {
     <main className="lab-page">
       <Link to={`/lab/runs/${runId}`} className="lab-note">← Run {runId}</Link>
       <h1>Errors{run && ` of ${runName(run)}`}</h1>
-      {run && <p className="lab-note">{run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, at the {run.kind === "tune" ? "tuned thresholds of this tune run (val set, not a test result)" : "thresholds of this run"}</p>}
+      {run && <p className="lab-note">{run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, at the {{ tune: "tuned thresholds of this tune run (val set, not a test result)", test: "thresholds of this run", split: "thresholds tuned on the other part: test part of the split only" }[run.kind]}</p>}
       {error && <p role="alert" className="lab-error">{error}</p>}
 
       {found && (

@@ -47,21 +47,52 @@ def drop_rejected(predictions: list, settings: dict) -> list:
 def applied_thresholds(settings: dict, tuned: dict | None) -> dict:
     """
     The thresholds a run shows its boxes at. A test run has them in its settings (typed, or copied from a tune run).
-    A tune run finds them: it shows its boxes at the tuned thresholds, without the cascade.
+    A tune run finds them and shows its boxes at the tuned thresholds, without the cascade.
+    A split run tests the thresholds it tuned, with its tuned bands if it was asked to.
     """
     if tuned is None:
         return {"class_thresholds": settings["class_thresholds"], "cascade_bands": settings["cascade_bands"]}
-    return {"class_thresholds": tuned["class_thresholds"], "cascade_bands": None}
+    with_bands = settings["split"] is not None and settings["split"]["test_with_bands"]
+    return {"class_thresholds": tuned["class_thresholds"], "cascade_bands": tuned["cascade_bands"] if with_bands else None}
 
 
-def run_metrics(truth: dict, predictions: list, settings: dict, split: str, box_only: bool) -> dict:
-    kept    = drop_rejected(predictions, settings)   # a tune run has no bands, so nothing is dropped
+def part(truth: dict, predictions: list, files: list, inside: bool) -> tuple:
+    """The labels and predictions of the photos in files (inside) or of all other photos."""
+    files = set(files)
+    ids   = {image["id"] for image in truth["images"] if (image["file_name"] in files) == inside}
+    return (
+        {**truth, "images": [i for i in truth["images"] if i["id"] in ids], "annotations": [a for a in truth["annotations"] if a["image_id"] in ids]},
+        [d for d in predictions if d["image_id"] in ids],
+    )
+
+
+def measured_part(truth: dict, predictions: list, settings: dict) -> tuple:
+    """What the numbers of a run describe: all photos, or only the test part of a split run."""
+    if settings["split"] is None:
+        return truth, predictions
+    return part(truth, predictions, settings["split"]["tune_files"], inside=False)
+
+
+def run_metrics(truth: dict, predictions: list, settings: dict, kind: str, box_only: bool) -> dict:
+    """
+    kind "test": measure at the thresholds of the settings. Nothing is tuned.
+    kind "tune": tune on all photos (a val set) and measure there, at the tuned thresholds.
+    kind "split": tune on the tune part, measure on the other photos only.
+    """
+    if kind == "test":
+        tuned = None
+    elif kind == "tune":
+        tuned = _tune(truth, predictions, settings)
+    else:
+        tuned = _tune(*part(truth, predictions, settings["split"]["tune_files"], inside=True), settings)
+    shown_truth, shown = measured_part(truth, predictions, settings)
+    return {**_measure(shown_truth, shown, {**settings, **applied_thresholds(settings, tuned)}, box_only), "tuned": tuned}
+
+
+def _measure(truth: dict, predictions: list, settings: dict, box_only: bool) -> dict:
+    kept    = drop_rejected(predictions, settings)
     matched = match(truth, kept, settings["match_iou"])
-    sweep   = {name: _sweep(m) for name, m in matched.items()}
-    # Only a val set tunes. A test set is never used to choose a threshold or a band.
-    tuned   = _tune(truth, predictions, sweep, settings) if split == "val" else None
-    applied = applied_thresholds(settings, tuned)
-    bands   = applied["cascade_bands"] or {}
+    bands   = settings["cascade_bands"] or {}
     return {
         # Without any labelled damage there is nothing to find, so AP does not exist.
         "coco_ap": {
@@ -69,10 +100,9 @@ def run_metrics(truth: dict, predictions: list, settings: dict, split: str, box_
             "segm":           None if box_only else coco_ap(truth, kept, "segm"),
             "class_agnostic": class_agnostic_ap(truth, kept),
         } if truth["annotations"] else None,
-        "false_alarms":    _false_alarms(matched, applied["class_thresholds"], bands),
-        "operating_point": _operating_point(matched, applied["class_thresholds"], bands),
-        "sweep":           {"thresholds": THRESHOLDS, "classes": sweep},
-        "tuned":           tuned,
+        "false_alarms":    _false_alarms(matched, settings["class_thresholds"], bands),
+        "operating_point": _operating_point(matched, settings["class_thresholds"], bands),
+        "sweep":           {"thresholds": THRESHOLDS, "classes": {name: _sweep(m) for name, m in matched.items()}},
     }
 
 
@@ -236,12 +266,13 @@ def _sweep(m: dict) -> dict:
 
 # ── Tuning on a val set ────────────────────────────────────────────────────
 
-def _tune(truth: dict, predictions: list, sweep: dict, settings: dict) -> dict:
+def _tune(truth: dict, predictions: list, settings: dict) -> dict:
     """The threshold with the best F1 for every class, and with tune_bands the best cascade band for glass and lamp."""
     classes = {}
-    for name, s in sweep.items():
+    for name, m in match(truth, predictions, settings["match_iou"]).items():
+        s = _sweep(m)
         if not s["objects"]:
-            raise ValueError(f"This val set has no {name} labels, so its threshold can't be tuned")
+            raise ValueError(f"The photos it tunes on have no {name} labels, so that threshold can't be tuned")
         f1 = [scores(tp, fp, s["objects"])["f1"] for tp, fp in zip(s["tp"], s["fp"])]
         i  = int(np.argmax(f1))   # the lowest threshold among equal F1
         classes[name] = {"threshold": THRESHOLDS[i], **scores(s["tp"][i], s["fp"][i], s["objects"])}

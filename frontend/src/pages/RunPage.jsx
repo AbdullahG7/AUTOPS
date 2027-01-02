@@ -29,8 +29,15 @@ export default function RunPage() {
       {run && (
         <>
           <h1>{runName(run)}</h1>
-          <p className="lab-note">{run.kind === "tune" ? "Tune run" : "Test run"} on {run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, {run.test_set.instance_count} objects. <Link to={`/lab/models/${shortVersion(run.model_version)}`}>About this model</Link></p>
+          <p className="lab-note">{KIND_NAMES[run.kind]} on {run.test_set.name} ({run.test_set.split}), {run.test_set.image_count} photos, {run.test_set.instance_count} objects. <Link to={`/lab/models/${shortVersion(run.model_version)}`}>About this model</Link></p>
           {run.kind === "tune" && <p className="lab-note"><strong>This is a val set. The thresholds and bands were tuned on these photos, so the numbers here are not a test result. Test them on a test set.</strong></p>}
+          {run.kind === "split" && (
+            <p className="lab-note"><strong>
+              Split run: it tuned on {run.settings.split.tune_files.length} photos (seed {run.settings.split.seed}) and tested on the
+              other {run.test_set.image_count - run.settings.split.tune_files.length}. All numbers below are from the test part,
+              at the thresholds{run.settings.split.test_with_bands ? " and cascade bands" : ""} tuned on the tune part.
+            </strong></p>
+          )}
           {run.status === "failed" && <p role="alert" className="lab-error">This run failed. {run.error}</p>}
           {!finished && <p role="status" className="lab-note">{run.progress ? `${run.progress.step} ${Math.round(100 * run.progress.fraction)}%` : "Waiting for the runs before it"}</p>}
           {run.metrics && (
@@ -53,10 +60,14 @@ export default function RunPage() {
   );
 }
 
-// The thresholds the run shows its boxes at: the tuned ones for a tune run (without the cascade), its settings for a test run.
-const applied = (run) => run.kind === "tune"
-  ? { class_thresholds: run.metrics.tuned.class_thresholds, cascade_bands: null }
-  : run.settings;
+const KIND_NAMES = { tune: "Tune run", test: "Test run", split: "Split run" };
+
+// The thresholds the run shows its boxes at: its settings for a test run, the tuned ones for a tune run (without the
+// cascade), and for a split run the tuned ones with the tuned bands if it tested them.
+const applied = (run) => run.kind === "test" ? run.settings : {
+  class_thresholds: run.metrics.tuned.class_thresholds,
+  cascade_bands:    run.kind === "split" && run.settings.split.test_with_bands ? run.metrics.tuned.cascade_bands : null,
+};
 
 // ── Numbers ────────────────────────────────────────────────────────────────
 
@@ -65,9 +76,9 @@ function TunedBands({ run }) {
   if (!bands) return null;
   return (
     <section className="lab-card">
-      <h2>Tuned cascade bands (val set)</h2>
+      <h2>Tuned cascade bands ({run.kind === "split" ? "tune part of the split" : "val set"})</h2>
       <DataTable
-        caption={`Cascade bands tuned for ${modelNames([run])[0]} on ${testSetText(run.test_set)}: the band with the best F1, against the best threshold alone. Val numbers, not a test result.`}
+        caption={`Cascade bands tuned for ${modelNames([run])[0]} on ${run.kind === "split" ? "the tune part of " : ""}${testSetText(run.test_set)}: the band with the best F1, against the best threshold alone. Numbers from the photos it tuned on, not a test result.`}
         source={sourceText([run])}
         columns={[
           { label: "Class", text: true }, { label: "Band", text: true }, { label: "TP" }, { label: "FP" }, { label: "FN" }, { label: "F1 with the band" },
@@ -96,7 +107,7 @@ function ApTable({ run }) {
   ];
   return (
     <section className="lab-card">
-      <h2>COCO AP on the {run.kind === "tune" ? "val set (used for tuning, not a test result)" : "test set"}</h2>
+      <h2>COCO AP on the {{ tune: "val set (used for tuning, not a test result)", test: "test set", split: "test part of the split" }[run.kind]}</h2>
       <DataTable
         caption={`COCO AP of ${modelNames([run])[0]} on ${testSetText(run.test_set)}, in percent. Small is under 128² pixels, large is over 256² pixels.`}
         source={sourceText([run])}
@@ -133,7 +144,7 @@ function ClassTable({ run }) {
         caption={`Results of ${modelNames([run])[0]} per class on ${testSetText(run.test_set)}. AP is COCO AP in percent. A box is correct from box IoU ${run.settings.match_iou}.`}
         source={sourceText([run])}
         columns={[
-          { label: "Class", text: true }, { label: "Box AP" }, { label: "Mask AP" }, { label: run.kind === "tune" ? "Tuned threshold" : "Threshold" },
+          { label: "Class", text: true }, { label: "Box AP" }, { label: "Mask AP" }, { label: run.kind === "test" ? "Threshold" : "Tuned threshold" },
           { label: "TP" }, { label: "FP" }, { label: "FN" }, { label: "Precision" }, { label: "Recall" }, { label: "F1" },
         ]}
         rows={[
@@ -151,9 +162,11 @@ function ClassTable({ run }) {
         TP, FP and FN are counted at the thresholds of this run, with box IoU {run.settings.match_iou} or more.
         Click a class, an FP or an FN to see the photos.
         {bands && " In a cascade band, the specialist decides. Above it, every box counts."}
-        {run.kind === "tune"
-          ? " Each tuned threshold gives the highest F1 of its class on this val set. The cascade bands, if tuned, are in their own table."
-          : " Nothing was tuned on this test set."}
+        {{
+          tune:  " Each tuned threshold gives the highest F1 of its class on this val set. The cascade bands, if tuned, are in their own table.",
+          test:  " Nothing was tuned on this test set.",
+          split: " The thresholds were tuned on the tune part of the split. These counts are from the test part only.",
+        }[run.kind]}
       </p>
     </section>
   );
@@ -218,10 +231,11 @@ function Provenance({ run }) {
     "Test set SHA-256":    run.test_set_sha256,
     "Photos":              run.test_set.images_dir,
     "Labels":              run.test_set.labels_path,
-    ...(run.settings_from_run_id ? { "Thresholds from": <Link to={`/lab/runs/${run.settings_from_run_id}`}>tune run #{run.settings_from_run_id}</Link> } : {}),
+    ...(run.settings_from_run_id ? { "Thresholds from": <Link to={`/lab/runs/${run.settings_from_run_id}`}>run #{run.settings_from_run_id}</Link> } : {}),
+    ...(run.settings.split ? { "Split": `tuned on ${run.settings.split.tune_files.length} photos (${100 * run.settings.split.tune_share}%, seed ${run.settings.split.seed}), tested on the rest` } : {}),
     "Settings":            `image size ${settings.imgsz ?? "same as training"}, NMS IoU ${settings.iou}, lowest score ${settings.conf}, batch ${settings.batch}, `
                          + `max ${settings.max_det} boxes per photo, TTA ${settings.augment ? "on" : "off"}, fp16 ${settings.half ? "on" : "off"}, `
-                         + `match IoU ${settings.match_iou}${settings.cascade_bands ? `, specialist keep p ${settings.specialist_keep_p}` : ""}`,
+                         + `match IoU ${settings.match_iou}${settings.cascade_bands || settings.tune_bands ? `, specialist keep p ${settings.specialist_keep_p}` : ""}`,
     "Ultralytics":         run.ultralytics_version,
     "AUTOPS commit":       run.git_commit,
     "Raw predictions":     run.predictions_path,

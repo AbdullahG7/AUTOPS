@@ -33,7 +33,7 @@ export default function Lab() {
   return (
     <main className="lab-page">
       <h1>Lab</h1>
-      <p className="lab-note">Tune a model on a val set, test it on a test set, and compare test runs on the same set.</p>
+      <p className="lab-note">Tune a model on a val set, test it on a test set (or split one set for both), and compare runs measured on the same photos.</p>
       {error && <p role="alert" className="lab-error">{error}</p>}
       {lab && (
         <>
@@ -61,7 +61,7 @@ function RunList({ runs, testSets, selected, onSelect, onDeleted }) {
   const [error, setError] = useState("");
   const names     = Object.fromEntries(testSets.map((t) => [t.id, `${testSetName(t)} (${t.split})`]));
   const testSetId = runs.find((run) => run.id === selected[0])?.test_set_id;   // only test runs on one test set can be compared
-  const canSelect = (run) => selected.includes(run.id) || (run.kind === "test" && run.status === "done" &&
+  const canSelect = (run) => selected.includes(run.id) || (run.kind !== "tune" && run.status === "done" &&
     selected.length < MAX_COMPARED && (!selected.length || run.test_set_id === testSetId));
   const toggle    = (id) => onSelect(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
 
@@ -107,7 +107,7 @@ function RunList({ runs, testSets, selected, onSelect, onDeleted }) {
           </div>
           {error && <p role="alert" className="lab-error" style={{ marginTop: "0.5rem" }}>{error}</p>}
           <p className="lab-note" style={{ margin: "0.8rem 0" }}>
-            Tick 2 to {MAX_COMPARED} finished test runs on the same test set. The first one you tick is the reference.
+            Tick 2 to {MAX_COMPARED} finished test or split runs measured on the same photos. The first one you tick is the reference.
             Tune runs are not compared: their numbers come from the photos they were tuned on.
           </p>
           {selected.length >= 2
@@ -138,6 +138,7 @@ function Models({ models }) {
 // ── New run ────────────────────────────────────────────────────────────────
 
 // A val set tunes: the run finds the thresholds (and bands). A test set tests: thresholds are typed or come from a tune run.
+// A split run works on any dataset: it tunes on one part and tests on the rest, in one run.
 function NewRun({ testSets, runs, options, onStarted }) {
   const [testSetId,  setTestSetId]  = useState("");
   const [version,    setVersion]    = useState("");
@@ -149,6 +150,9 @@ function NewRun({ testSets, runs, options, onStarted }) {
   const [matchIou,   setMatchIou]   = useState(options.match_iou);
   const [keepP,      setKeepP]      = useState(options.specialist_keep_p);
   const [tuneBands,  setTuneBands]  = useState(false);
+  const [splitting,  setSplitting]  = useState(false);   // a split run instead of a tune or test run
+  const [tuneShare,  setTuneShare]  = useState(50);      // percent of the photos it tunes on
+  const [seed,       setSeed]       = useState(0);
   const [sourceId,   setSourceId]   = useState("");    // test run: "" for typed thresholds, or a tune run id
   const [useCascade, setUseCascade] = useState(false);
   const [thresholds, setThresholds] = useState(options.class_thresholds);
@@ -157,15 +161,17 @@ function NewRun({ testSets, runs, options, onStarted }) {
   const [error,      setError]      = useState("");
 
   const testSet   = testSets.find((t) => String(t.id) === String(testSetId));
-  const tuning    = testSet?.split === "val";
-  const tuneRuns  = runs.filter((run) => run.kind === "tune" && run.status === "done" && run.model_version === version);
+  const tuning    = testSet?.split === "val" && !splitting;
+  const testing   = testSet?.split === "test" && !splitting;
+  const tunes     = tuning || splitting;   // the run finds thresholds itself
+  const tuneRuns  = runs.filter((run) => (run.kind === "tune" || run.kind === "split") && run.status === "done" && run.model_version === version);
   const source    = tuneRuns.find((run) => String(run.id) === String(sourceId));
-  const fromRun   = !tuning && Boolean(source);
+  const fromRun   = testing && Boolean(source);
   const s         = source?.settings;   // a test run with the settings of a tune run uses its detection settings too
   const shown     = fromRun
     ? { imgsz: s.imgsz, iou: s.iou, maxDet: s.max_det, augment: s.augment, half: s.half, matchIou: s.match_iou, keepP: s.specialist_keep_p }
     : { imgsz, iou, maxDet, augment, half, matchIou, keepP };
-  const cascadeOn = tuning ? tuneBands : useCascade;
+  const cascadeOn = tunes ? tuneBands : useCascade;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -175,7 +181,8 @@ function NewRun({ testSets, runs, options, onStarted }) {
       test_set_id: testSetId, model_version: version, imgsz: shown.imgsz || null, iou: shown.iou, max_det: shown.maxDet,
       augment: shown.augment, half: shown.half, match_iou: shown.matchIou, specialist_keep_p: shown.keepP,
     };
-    const kind = tuning ? { tune_bands: tuneBands }
+    const kind = splitting ? { tune_bands: tuneBands, use_cascade: tuneBands && useCascade, split: { tune_share: tuneShare / 100, seed } }
+      : tuning ? { tune_bands: tuneBands }
       : fromRun ? { settings_from_run_id: source.id, use_cascade: useCascade }
       : { class_thresholds: thresholds, cascade_bands: useCascade ? bands : null };
     try {
@@ -209,19 +216,39 @@ function NewRun({ testSets, runs, options, onStarted }) {
         </label>
 
         {testSet && (
+          <label>Kind of run
+            <select className="lab-input" value={splitting ? "split" : "single"} onChange={(e) => { setSplitting(e.target.value === "split"); setSourceId(""); setUseCascade(false); }}>
+              <option value="single">{testSet.split === "val" ? "Tune on this val set" : "Test on this test set"}</option>
+              <option value="split">Split: tune on a part, test on the rest</option>
+            </select>
+          </label>
+        )}
+        {splitting && (
+          <>
+            <label>Photos to tune on (%)
+              <input className="lab-input" type="number" min="10" max="90" step="5" required value={tuneShare} onChange={(e) => setTuneShare(e.target.value)} />
+            </label>
+            <label>Seed of the split
+              <input className="lab-input" type="number" min="0" step="1" required value={seed} onChange={(e) => setSeed(e.target.value)} />
+            </label>
+          </>
+        )}
+        {testSet && (
           <p className="lab-note wide">
-            {tuning
+            {splitting
+              ? `Split run: the photos are split before anything is tuned. It tunes on ${tuneShare}% of them and reports numbers only for the other ${100 - tuneShare}%. Later runs can't test its settings on the photos it tuned on.`
+              : tuning
               ? "Tune run: it finds the threshold with the best F1 for each class on this val set, and with the box below also the best cascade bands. Its numbers are not a test result."
-              : "Test run: it tests thresholds you type, or the tuned settings of a tune run on a val set. Nothing is tuned on a test set."}
+              : "Test run: it tests thresholds you type, or the tuned settings of a tune or split run. Nothing is tuned on a test set."}
           </p>
         )}
-        {testSet && !tuning && (
+        {testing && (
           <label className="wide">Thresholds
             <select className="lab-input" value={sourceId} onChange={(e) => { setSourceId(e.target.value); setUseCascade(false); }}>
               <option value="">Typed below</option>
-              {tuneRuns.map((run) => <option key={run.id} value={run.id}>From tune run {runName(run)}</option>)}
+              {tuneRuns.map((run) => <option key={run.id} value={run.id}>From {run.kind} run {runName(run)}</option>)}
             </select>
-            {version && tuneRuns.length === 0 && <span className="lab-note">No finished tune run of {shortVersion(version)} yet. Run one on a val set first.</span>}
+            {version && tuneRuns.length === 0 && <span className="lab-note">No finished tune or split run of {shortVersion(version)} yet.</span>}
           </label>
         )}
 
@@ -236,9 +263,9 @@ function NewRun({ testSets, runs, options, onStarted }) {
         <label title="A box with this IoU or more with a label counts as found. COCO AP does not use it.">Match IoU (TP/FP/F1){number(shown.matchIou, setMatchIou, fromRun)}</label>
         <label className="check"><input type="checkbox" disabled={fromRun} checked={shown.augment} onChange={(e) => setAugment(e.target.checked)} />Test-time augmentation (slower)</label>
         <label className="check"><input type="checkbox" disabled={fromRun} checked={shown.half} onChange={(e) => setHalf(e.target.checked)} />Half precision (fp16)</label>
-        {fromRun && <p className="lab-note wide">These settings come from tune run #{source.id}: its thresholds hold only with them.</p>}
+        {fromRun && <p className="lab-note wide">These settings come from {source.kind} run #{source.id}: its thresholds hold only with them.</p>}
 
-        {testSet && !tuning && !fromRun && (
+        {testing && !fromRun && (
           <details className="wide">
             <summary>Class thresholds</summary>
             <p className="lab-note" style={{ marginBottom: "0.6rem" }}>They decide the TP, FP and FN counts. AP does not use them.</p>
@@ -250,20 +277,26 @@ function NewRun({ testSets, runs, options, onStarted }) {
           </details>
         )}
 
-        {tuning && (
+        {tunes && (
           <label className="check wide">
-            <input type="checkbox" checked={tuneBands} onChange={(e) => setTuneBands(e.target.checked)} />
+            <input type="checkbox" checked={tuneBands} onChange={(e) => { setTuneBands(e.target.checked); setUseCascade(false); }} />
             Also tune the cascade bands for glass and lamp (the specialists check every glass and lamp box from score 0.05)
           </label>
         )}
-        {testSet && !tuning && (
+        {splitting && tuneBands && (
+          <label className="check wide">
+            <input type="checkbox" checked={useCascade} onChange={(e) => setUseCascade(e.target.checked)} />
+            Test with the tuned cascade bands (without it, the test part uses the tuned thresholds alone)
+          </label>
+        )}
+        {testing && (
           <label className="check wide">
             <input type="checkbox" checked={useCascade} disabled={fromRun && !source.settings.tune_bands} onChange={(e) => setUseCascade(e.target.checked)} />
             {fromRun ? (source.settings.tune_bands ? `Use the cascade bands tuned in run #${source.id}` : `Run #${source.id} did not tune cascade bands`) : "Use the cascade"}
           </label>
         )}
         {cascadeOn && <label>Specialist keep p{number(shown.keepP, setKeepP, fromRun)}</label>}
-        {!tuning && !fromRun && useCascade && Object.entries(bands).map(([name, [low, high]]) => (
+        {testing && !fromRun && useCascade && Object.entries(bands).map(([name, [low, high]]) => (
           <div key={name} className="lab-form wide">
             <label>{CLASS_LABELS[name]} band from{number(low, (v) => setBands({ ...bands, [name]: [v, high] }))}</label>
             <label>{CLASS_LABELS[name]} band to{number(high, (v) => setBands({ ...bands, [name]: [low, v] }))}</label>
@@ -271,7 +304,7 @@ function NewRun({ testSets, runs, options, onStarted }) {
         ))}
 
         <div className="wide">
-          <button className="lab-button" disabled={sending || !testSet}>{sending ? "Starting…" : tuning ? "Start tune run" : "Start test run"}</button>
+          <button className="lab-button" disabled={sending || !testSet}>{sending ? "Starting…" : splitting ? "Start split run" : tuning ? "Start tune run" : "Start test run"}</button>
           {error && <p role="alert" className="lab-error" style={{ marginTop: "0.5rem" }}>{error}</p>}
         </div>
       </form>
