@@ -10,6 +10,7 @@ import io
 from collections import Counter, defaultdict
 
 import numpy as np
+from pycocotools import mask as coco_mask
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
@@ -150,6 +151,78 @@ def _ap(precision: np.ndarray) -> dict:
     """The AP numbers like summarize() of pycocotools: the mean without the -1 of classes that have no labels."""
     parts = [precision[..., 0], precision[0, ..., 0], precision[5, ..., 0], *(precision[..., size] for size in (1, 2, 3))]
     return {name: float(p[p > -1].mean()) if (p > -1).any() else None for name, p in zip(AP_NAMES, parts)}
+
+
+# ── Overlap rule ───────────────────────────────────────────────────────────
+# COCO matching pairs one box with one label. When the model draws one box over several small labels
+# (dents), or several boxes inside one big label (scratches), it counts found damage as FP and FN.
+# The overlap rule looks at the area instead. It is shown next to the COCO numbers, never instead of them.
+
+def overlap_counts(truth: dict, predictions: list, settings: dict, box_only: bool, share: float) -> dict:
+    """
+    Per class, at the thresholds of the run (predictions: the kept boxes, settings: the applied thresholds):
+    - a box is a duplicate if at least `share` of it lies under higher-scored shown boxes of its class,
+    - else it is right if at least `share` of it lies on labels of its class,
+    - a label is found if at least `share` of it lies under shown boxes of its class.
+    Masks are compared, or boxes on a box-only test set.
+    """
+    bands  = settings["cascade_bands"] or {}
+    shown  = [d for d in predictions if d["score"] >= lowest_score(CLASS_NAMES[d["category_id"] - 1], settings["class_thresholds"], bands)]
+    images = {image["id"]: image for image in truth["images"]}
+    labels, boxes = defaultdict(list), defaultdict(list)
+    for a in truth["annotations"]:
+        labels[a["image_id"], a["category_id"]].append(a)
+    for d in shown:
+        boxes[d["image_id"], d["category_id"]].append(d)
+
+    rows = {name: Counter() for name in CLASS_NAMES}
+    for image_id, category_id in set(labels) | set(boxes):
+        image = images[image_id]
+        area  = lambda item: _area_mask(item, image, box_only)
+        label_masks = [area(a) for a in labels[image_id, category_id]]
+        on_labels   = np.any(label_masks, axis=0) if label_masks else None
+        covered     = np.zeros((image["height"], image["width"]), dtype=bool)
+        row = rows[CLASS_NAMES[category_id - 1]]
+        for d in sorted(boxes[image_id, category_id], key=lambda d: -d["score"]):
+            m    = area(d)
+            size = m.sum()
+            if size and (m & covered).sum() / size >= share:
+                row["duplicate"] += 1
+            elif size and on_labels is not None and (m & on_labels).sum() / size >= share:
+                row["right"] += 1
+            else:
+                row["wrong"] += 1
+            covered |= m
+        for m in label_masks:
+            size = m.sum()
+            row["found" if size and (m & covered).sum() / size >= share else "missed"] += 1
+
+    result = {name: _overlap_scores(row) for name, row in rows.items()}
+    return {"share": share, "classes": result, "all": _overlap_scores(sum(rows.values(), Counter()))}
+
+
+def _area_mask(item: dict, image: dict, box_only: bool) -> np.ndarray:
+    """The pixels of a label or a box: its mask, or its box on a box-only test set."""
+    h, w = image["height"], image["width"]
+    if box_only:
+        x, y, bw, bh = item["bbox"]
+        m = np.zeros((h, w), dtype=bool)
+        m[max(0, int(y)):int(np.ceil(y + bh)), max(0, int(x)):int(np.ceil(x + bw))] = True
+        return m
+    seg = item["segmentation"]
+    rle = coco_mask.merge(coco_mask.frPyObjects(seg, h, w)) if isinstance(seg, list) else seg   # labels: polygons, model: RLE
+    return coco_mask.decode(rle).astype(bool)
+
+
+def _overlap_scores(row: Counter) -> dict:
+    boxes, labels = row["right"] + row["wrong"] + row["duplicate"], row["found"] + row["missed"]
+    precision = row["right"] / boxes if boxes else None
+    recall    = row["found"] / labels if labels else None
+    f1 = 2 * precision * recall / (precision + recall) if precision and recall else (0.0 if boxes or labels else None)
+    return {
+        "right": row["right"], "wrong": row["wrong"], "duplicate": row["duplicate"], "found": row["found"], "missed": row["missed"],
+        "precision": precision, "recall": recall, "f1": f1,
+    }
 
 
 # ── Matching ───────────────────────────────────────────────────────────────

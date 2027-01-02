@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import DataTable from "../components/DataTable";
 import FalseAlarmTable from "../components/FalseAlarmTable";
 import LineChart from "../components/LineChart";
-import { getRun } from "../services/api";
+import { getOverlap, getRun } from "../services/api";
 import { CLASS_LABELS } from "../damageClasses";
 import { BOX_ONLY_NOTE, errorText, modelNames, percentCell, ratio, ratioCell, runName, shortVersion, sourceText, testSetText } from "../labFormat";
 import "../lab.css";
@@ -48,6 +48,7 @@ export default function RunPage() {
                 <>
                   <ApTable run={run} />
                   <ClassTable run={run} />
+                  {run.status === "done" && <OverlapTable run={run} />}
                   <ThresholdChart run={run} />
                 </>
               )}
@@ -167,6 +168,54 @@ function ClassTable({ run }) {
           test:  " Nothing was tuned on this test set.",
           split: " The thresholds were tuned on the tune part of the split. These counts are from the test part only.",
         }[run.kind]}
+      </p>
+    </section>
+  );
+}
+
+// The overlap rule: found damage that COCO matching calls FP and FN because the boxes are split differently.
+function OverlapTable({ run }) {
+  const [share,   setShare]   = useState(0.5);
+  const [overlap, setOverlap] = useState(null);
+  const [error,   setError]   = useState("");
+
+  useEffect(() => {
+    if (!(share > 0 && share < 1)) return;
+    getOverlap(run.id, share).then((found) => { setOverlap(found); setError(""); }).catch((e) => setError(errorText(e)));
+  }, [run.id, share]);
+
+  const cells = (row) => [row.right, row.wrong, row.duplicate, row.found, row.missed, ratioCell(row.precision), ratioCell(row.recall), ratioCell(row.f1)];
+  return (
+    <section className="lab-card">
+      <h2>By overlap instead of one-to-one matching</h2>
+      <div className="lab-filters" style={{ marginBottom: "0.8rem" }}>
+        <label>Overlap share
+          <input className="lab-input" type="number" min="0.05" max="0.95" step="0.05" value={share} onChange={(e) => setShare(Number(e.target.value))} />
+        </label>
+      </div>
+      {error && <p role="alert" className="lab-error">{error}</p>}
+      {overlap && overlap.share === Number(share.toFixed(2)) ? (
+        <DataTable
+          caption={`Results of ${modelNames([run])[0]} per class on ${testSetText(run.test_set)} by the overlap rule (share ${overlap.share}), at the same thresholds as the table above.`}
+          source={sourceText([run])}
+          columns={[
+            { label: "Class", text: true }, { label: "Right boxes" }, { label: "Wrong boxes" }, { label: "Duplicates" },
+            { label: "Found labels" }, { label: "Missed labels" }, { label: "Precision" }, { label: "Recall" }, { label: "F1" },
+          ]}
+          rows={[
+            ...Object.keys(CLASS_LABELS).map((name) => ({ key: name, cells: [CLASS_LABELS[name], ...cells(overlap.classes[name])] })),
+            { key: "all", total: true, cells: ["All", ...cells(overlap.all)] },
+          ]} />
+      ) : !error && <p className="lab-note">Comparing the masks…</p>}
+      <p className="lab-note">
+        The table above pairs one box with one label (box IoU {run.settings.match_iou}, the COCO rule). When the model draws one box
+        over several small labels, or several boxes inside one big label, that counts found damage as FP and FN.
+        Here a box is right if at least {share} of it lies on labels of its class, and a label is found if at least {share} of it
+        lies under boxes of its class. A box that lies mostly under a higher-scored box of its class is a duplicate and counts as wrong.
+        {run.test_set.box_only ? " This is a box-only test set, so boxes are compared." : " Masks are compared."}
+      </p>
+      <p className="lab-note">
+        Use it to see how much of the error is only box style. COCO AP and the table above stay the numbers to compare with other work.
       </p>
     </section>
   );

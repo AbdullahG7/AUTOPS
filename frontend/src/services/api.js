@@ -110,6 +110,11 @@ export async function getRun(runId) {
   return data;
 }
 
+export async function getOverlap(runId, share) {
+  const { data } = await api.get(`/api/lab/runs/${runId}/overlap`, { params: { share } });
+  return data;
+}
+
 export async function getErrors(runId, query) {
   const { data } = await api.get(`/api/lab/runs/${runId}/errors?${query}`);
   return data;

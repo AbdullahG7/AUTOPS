@@ -150,6 +150,24 @@ class LabOptions(BaseModel):
     cascade_bands:    Dict[str, Tuple[float, float]]
 
 
+# ── Overlap rule ───────────────────────────────────────────────────────────
+class OverlapRow(BaseModel):
+    right:     int              # boxes with at least share of them on labels of their class
+    wrong:     int              # boxes that are not
+    duplicate: int              # boxes mostly under higher-scored boxes of their class (counted as wrong)
+    found:     int              # labels with at least share of them under shown boxes
+    missed:    int
+    precision: Optional[float]  # right / all boxes, None without boxes
+    recall:    Optional[float]  # found / all labels, None without labels
+    f1:        Optional[float]
+
+
+class OverlapCounts(BaseModel):
+    share:   float
+    classes: Dict[str, OverlapRow]
+    all:     OverlapRow
+
+
 # ── Comparison ─────────────────────────────────────────────────────────────
 class ComparedRun(BaseModel):
     run_id:                 int

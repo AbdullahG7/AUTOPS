@@ -60,6 +60,7 @@ def delete_files(run_id: int) -> None:
     if folder.exists():
         shutil.rmtree(folder)
     matched_boxes.cache_clear()
+    run_overlap.cache_clear()
     run_errors.cache_clear()
 
 
@@ -92,6 +93,17 @@ def matched_boxes(run_id: int) -> dict:
         truth, shown = metrics.measured_part(test_sets.load_truth(run.test_set_id), predictions, run.settings)
         settings     = {**run.settings, **metrics.applied_thresholds(run.settings, run.metrics["tuned"])}
         return metrics.match(truth, metrics.drop_rejected(shown, settings), run.settings["match_iou"])
+
+
+@lru_cache(maxsize=8)
+def run_overlap(run_id: int, share: float) -> dict:
+    """The overlap rule of a finished run, at the thresholds it shows its boxes at."""
+    with SessionLocal() as db:
+        run = db.get(EvalRun, run_id)
+        predictions  = _load_predictions(run_id, run.predictions_path, run.predictions_sha256)
+        truth, shown = metrics.measured_part(test_sets.load_truth(run.test_set_id), predictions, run.settings)
+        settings     = {**run.settings, **metrics.applied_thresholds(run.settings, run.metrics["tuned"])}
+        return metrics.overlap_counts(truth, metrics.drop_rejected(shown, settings), settings, run.test_set.box_only, share)
 
 
 @lru_cache(maxsize=2)

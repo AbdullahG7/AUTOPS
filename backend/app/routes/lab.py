@@ -13,6 +13,7 @@ GET  /api/lab/runs        — all runs, newest first
 POST /api/lab/runs        — start a run (they execute one at a time): tune on a val set, test on a test set, or split one
 GET  /api/lab/runs/{id}   — one run with its metrics
 DELETE /api/lab/runs/{id} — delete a finished or failed run that nothing else uses
+GET  /api/lab/runs/{id}/overlap            — TP/FP/FN by the overlap rule, next to the COCO matching
 GET  /api/lab/runs/{id}/errors             — the errors of a run as picture tiles, page by page
 GET  /api/lab/runs/{id}/photos/{image_id}  — one full photo with all labels and boxes
 GET  /api/lab/compare     — 2 to 4 runs at the same number of false positives
@@ -32,7 +33,7 @@ from sqlalchemy.orm import Session as DBSession, joinedload
 from app.database import get_db
 from app.models.lab import EvalRun, ModelNotes, ModelSettings, TestSet, TestSetImage
 from app.schemas.lab import (
-    ComparedRun, ErrorPage, ErrorPhoto, FolderListing, LabOptions, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
+    ComparedRun, ErrorPage, ErrorPhoto, FolderListing, LabOptions, OverlapCounts, ModelDetails, ModelVersion, NotesRequest, NotesResponse,
     RunRequest, RunResponse, RunSummary, TestSetRequest, TestSetResponse, TestSetUpdate,
 )
 from app.services import error_service, eval_service, metrics_service, model_service, test_set_service
@@ -288,6 +289,12 @@ def get_errors(
         "page_size": error_service.PAGE_SIZE,
         "tiles":     error_service.tiles(shown, found["photos"], _photo_folder(run)),
     }
+
+
+@router.get("/runs/{run_id}/overlap", response_model=OverlapCounts)
+def get_overlap(share: float = Query(0.5, gt=0, lt=1), run: EvalRun = Depends(_finished_run)):
+    """share is how much of a box or label must overlap. A page setting: it changes no stored number."""
+    return eval_service.run_overlap(run.id, round(share, 2))
 
 
 @router.get("/runs/{run_id}/photos/{image_id}", response_model=ErrorPhoto)
